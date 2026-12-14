@@ -1,0 +1,29 @@
+# Java and Maven
+target/
+out/
+*.class
+*.war
+*.ear
+*.log
+
+# Credentials and local configuration
+.env
+.env.*
+!.env.example
+application-local.properties
+application-local.yml
+
+# IDE and editor
+.idea/
+*.iml
+.classpath
+.project
+.settings/
+.vscode/*
+!.vscode/extensions.json
+!.vscode/settings.json
+
+# Operating system
+Thumbs.db
+Desktop.ini
+.DS_Store
