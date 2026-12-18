@@ -1,0 +1,171 @@
+package edu.course.aisafety.platform;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import org.springframework.http.HttpStatus;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.bind.annotation.*;
+import java.time.LocalDate;
+import java.util.*;
+import static edu.course.aisafety.platform.Store.*;
+import static edu.course.aisafety.platform.Sessions.uid;
+
+@RestController
+@RequestMapping("/api/admin/events")
+@Transactional
+class Publication {
+    private final Store store;
+    private final JdbcTemplate db;
+    Publication(Store store){this.store=store;db=store.db;}
+
+    static String date(JsonNode node,String field,boolean required){
+        String v=text(node,field,10,required);
+        if(!v.isEmpty()) LocalDate.parse(v);
+        return v;
+    }
+    static String precision(JsonNode data){
+        String value=data.path("precision").asText("日");
+        check(Set.of("日","月","年","估计").contains(value),"时间精度无效");
+        return value;
+    }
+    ObjectNode normalize(JsonNode data,boolean publishing){
+        ObjectNode doc=store.mapper.createObjectNode();
+        doc.put("title",text(data,"title",300,true));
+        doc.put("summary",text(data,"summary",5000,publishing));
+        JsonNode original=data.path("original");
+        if(original.isObject()) {
+            var source=doc.putObject("original");
+            source.put("title",text(original,"title",1000,false));
+            source.put("description",text(original,"description",20000,false));
+        } else if(data.hasNonNull("originalTitle") && data.hasNonNull("originalDescription")) {
+            doc.set("original",store.mapper.valueToTree(Map.of("title",text(data,"originalTitle",1000,false),
+                "description",text(data,"originalDescription",20000,false))));
+        }
+        for(var key:List.of("description","organization","affected","impact","response"))
+            doc.put(key,text(data,key,15000,false));
+        doc.put("occurredOn",date(data,"occurredOn",publishing));
+        doc.put("discoveredOn",date(data,"discoveredOn",false));
+        doc.put("precision",precision(data));
+        var sources=doc.putArray("sources");
+        check(data.path("sources").size()<=100,"来源数量过多");
+        for(var s:data.path("sources")){
+            sources.addObject().put("name",text(s,"name",150,true)).put("url",url(s,true))
+                .put("title",text(s,"title",1000,false)).put("date",date(s,"date",false));
+        }
+        var timeline=doc.putArray("timeline");
+        var nodes=new ArrayList<JsonNode>();
+        data.path("timeline").forEach(nodes::add);
+        check(nodes.size()<=100,"节点过多");
+        nodes.sort(Comparator.comparing(n->n.path("date").asText()));
+        for(var n:nodes) timeline.addObject().put("date",date(n,"date",true)).put("precision",precision(n))
+            .put("title",text(n,"title",250,true)).put("body",text(n,"body",2000,false)).put("url",url(n,false));
+        var tags=doc.putArray("tags");
+        var ids=new TreeSet<Long>();
+        for(var tag:data.path("tags")) ids.add(tag.path("id").asLong(tag.asLong()));
+        check(ids.size()<=32,"最多选择 32 个标签");
+        boolean hasThreat=false;
+        for(long id:ids){
+            var matches=db.queryForList("select id,kind,name from tag where id=? and active for share",id);
+            check(!matches.isEmpty(),"标签已停用或不存在，请重新选择");
+            var tag=matches.getFirst();
+            tags.add(store.mapper.valueToTree(tag));
+            if("威胁类型".equals(tag.get("kind"))) hasThreat=true;
+        }
+        check(!publishing || (hasThreat && !sources.isEmpty()),"发布需要威胁类型和至少一个来源");
+        return store.json(doc.toString());
+    }
+    void links(long id,JsonNode doc){
+        db.update("delete from incident_tag where event_id=?",id);
+        for(var t:doc.path("tags")) db.update("insert into incident_tag values(?,?)",id,t.get("id").asLong());
+    }
+    @PostMapping
+    @ResponseStatus(HttpStatus.CREATED)
+    public Object create(@RequestBody JsonNode data){
+        var d=normalize(data.path("document"),false);
+        long id=store.insert("insert into incident(title,summary,occurred_on,document) values(?,?,nullif(?,''),?)",d.get("title").asText(),d.get("summary").asText(),d.get("occurredOn").asText(),d.toString());
+        links(id,d);
+        store.audit(uid(),"新建草稿",id,"");
+        return Map.of("id",id,"rowVersion",0);
+    }
+    private Map<String,Object> lock(long id,JsonNode data){
+        var row=db.queryForMap("select * from incident where id=? for update",id);
+        conflict(data.path("rowVersion").asInt(-1)==(int)row.get("row_version"));
+        return row;
+    }
+    @PatchMapping("/{id}")
+    public Object save(@PathVariable long id,@RequestBody JsonNode data){
+        var row=lock(id,data);
+        check(Set.of("PUBLISHED","DRAFT").contains(row.get("status")),"请恢复后编辑");
+        return write(id,row,data.path("document"),data,null,false);
+    }
+    @PostMapping("/{id}/publish")
+    public Object publish(@PathVariable long id,@RequestBody JsonNode data){
+        var row=lock(id,data);
+        check("DRAFT".equals(row.get("status")),"仅草稿可首次发布");
+        return write(id,row,store.json(row.get("document")),data,null,true);
+    }
+    @PostMapping("/{id}/revisions/{number}/restore")
+    public Object restore(@PathVariable long id,@PathVariable int number,@RequestBody JsonNode data){
+        var row=lock(id,data);
+        check("PUBLISHED".equals(row.get("status")),"仅已发布事件可恢复版本");
+        var old=store.json(db.queryForObject("select snapshot from revision where event_id=? and number=?",String.class,id,number));
+        return write(id,row,old,data,number,false);
+    }
+    private Object write(long id,Map<String,Object> row,JsonNode doc,JsonNode data,Integer restored,boolean first){
+        boolean visible=first || "PUBLISHED".equals(row.get("status"));
+        var d=normalize(doc,visible);
+        if(restored!=null) check(d.path("tags").equals(doc.path("tags")),"标签名称或分类已变化，无法原样恢复");
+        String note=first?"首次发布":text(data,"changeNote",500,visible);
+        if(visible && !first) check(!d.equals(store.json(row.get("document"))),"公开内容没有变化");
+        int rev=(int)row.get("revision")+(visible?1:0);
+        db.update("""
+            update incident set title=?,summary=?,occurred_on=nullif(?,''),document=?,status=?,revision=?,
+            row_version=row_version+1,updated_at=greatest(now(),coalesce(published_at,now()),updated_at),
+            published_at=if(?,now(),published_at) where id=?
+            """,d.get("title").asText(),d.get("summary").asText(),d.get("occurredOn").asText(),d.toString(),
+            visible?"PUBLISHED":"DRAFT",rev,first,id);
+        links(id,d);
+        if(visible) db.update("""
+            insert into revision(event_id,number,snapshot,note,restored_from,created_at)
+            select id,?,?,?,?,updated_at from incident where id=?
+            """,rev,d.toString(),note,restored,id);
+        if(first){
+            db.update("""
+                insert into notice(user_id,event_id,matched)
+                select s.user_id,it.event_id,group_concat(t.name order by t.id separator '、')
+                from incident_tag it join subscription s on s.tag_id=it.tag_id join tag t on t.id=s.tag_id
+                join app_user u on u.id=s.user_id where it.event_id=? and u.enabled and t.active group by s.user_id,it.event_id
+                """,id);
+        }
+        store.audit(uid(),first?"发布事件":restored!=null?"恢复版本":visible?"修订事件":"保存草稿",id,note);
+        return Map.of("id",id,"revision",rev,"rowVersion",(int)row.get("row_version")+1);
+    }
+    @PostMapping("/{id}/{action:archive|reopen|merge}")
+    public void transition(@PathVariable long id,@PathVariable String action,@RequestBody JsonNode data){
+        var row=lock(id,data);
+        String reason=text(data,"reason",460,true);
+        boolean reopen=action.equals("reopen");
+        check((reopen?"ARCHIVED":"PUBLISHED").equals(row.get("status")),"当前状态不允许该操作");
+        Long target=null;
+        if(action.equals("merge")){
+            target=data.path("target").asLong();
+            check(target!=id && target>0,"请选择另一条已发布的事件");
+            var dest=db.queryForMap("select * from incident where id=? and status='PUBLISHED' for update",target);
+            var merged=store.json(dest.get("document"));
+            var urls=new HashSet<String>();
+            for(var s:merged.get("sources")) urls.add(s.get("url").asText());
+            for(var s:store.json(row.get("document")).get("sources")){
+                if(urls.add(s.get("url").asText())) merged.withArray("sources").add(s);
+            }
+            if(!merged.equals(store.json(dest.get("document"))))
+                write(target,dest,merged,store.mapper.createObjectNode().put("changeNote","合并重复事件 #"+id+" 的来源"),null,false);
+            db.update("insert ignore into report_event select report_id,? from report_event where event_id=?",target,id);
+            db.update("update contribution set event_id=? where event_id=?",target,id);
+            reason="合并至 #"+target+" "+reason;
+        }
+        db.update("update incident set status=?,merged_into=?,row_version=row_version+1 where id=?",reopen?"PUBLISHED":target==null?"ARCHIVED":"MERGED",target,id);
+        store.audit(uid(),reopen?"恢复归档":target==null?"归档事件":"合并事件",id,reason);
+    }
+}
+

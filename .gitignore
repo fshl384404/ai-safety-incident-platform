@@ -6,6 +6,10 @@ out/
 *.ear
 *.log
 
+# Node and frontend build output
+node_modules/
+dist/
+
 # Credentials and local configuration
 .env
 .env.*

@@ -1,0 +1,70 @@
+services:
+  app:
+    build:
+      context: .
+      dockerfile: ${APP_DOCKERFILE:-Dockerfile.runtime}
+    ports:
+      - "127.0.0.1:${WEB_PORT:-8888}:8080"
+    environment:
+      SERVER_ADDRESS: 0.0.0.0
+      SERVER_SERVLET_SESSION_COOKIE_NAME: AI_DEMO
+      TZ: Asia/Shanghai
+      DB_URL: "jdbc:mysql://mysql:3306/${MYSQL_DATABASE:-ai_safety}?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true"
+      DB_USERNAME: ${MYSQL_USER:-ai_safety_app}
+      DB_PASSWORD: ${MYSQL_APP_PASSWORD:-local-app-only}
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-LocalDemo2026!}
+      LOCAL_READING_FILE: /data/reading/articles.json
+    volumes:
+      - ../produce/data/working/reading:/data/reading:ro
+    healthcheck:
+      test: ["CMD-SHELL", "bash -c 'exec 3<>/dev/tcp/127.0.0.1/8080 && printf \"GET /api/health HTTP/1.0\\r\\n\\r\\n\" >&3 && grep -q UP <&3'"]
+      interval: 10s
+      timeout: 6s
+      retries: 10
+      start_period: 25s
+    depends_on:
+      mysql:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    restart: unless-stopped
+  mysql:
+    image: mysql:8.4
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-local-root-only}
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-ai_safety}
+      MYSQL_USER: ${MYSQL_USER:-ai_safety_app}
+      MYSQL_PASSWORD: ${MYSQL_APP_PASSWORD:-local-app-only}
+    ports:
+      - "127.0.0.1:${MYSQL_PORT:-13306}:3306"
+    volumes:
+      - mysql_data:/var/lib/mysql
+      - ./database/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -p\"$${MYSQL_ROOT_PASSWORD}\" --silent"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 30s
+    restart: unless-stopped
+
+  redis:
+    image: redis:7.4-alpine
+    ports:
+      - "127.0.0.1:${REDIS_PORT:-16379}:6379"
+    volumes:
+      - redis_data:/data
+    command: ["redis-server", "--appendonly", "yes"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
+volumes:
+  mysql_data:
+  redis_data:
+

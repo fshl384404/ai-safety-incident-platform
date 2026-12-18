@@ -1,0 +1,45 @@
+<script setup>
+import {ref,computed,onMounted} from 'vue'
+import {api,state,time,date,follow,msg} from './api'
+import Community from './Community.vue'
+const props=defineProps(['id','section','version'])
+const base='events/'+props.id
+const item=ref(),history=ref([]),error=ref(''),selectedVersion=ref(null),current=ref({}),previous=ref({}),historyExpanded=ref(false)
+const d=computed(()=>Object.keys(current.value).length?current.value:item.value?.document),reading=computed(()=>{const r=item.value?.reading;return r&&d.value?.sources?.some(s=>s.url===r.url)?r:null})
+const fields={title:'标题',summary:'摘要',description:'事件经过',occurredOn:'发生日期',precision:'时间精度',discoveredOn:'发现日期',organization:'涉及主体',affected:'影响对象',impact:'影响范围',response:'处置措施',tags:'标签',sources:'公开来源',timeline:'时间线'}
+function lines(doc,k){const v=doc?.[k];if(!v)return [];return Array.isArray(v)?v.map(x=>k==='tags'?x.kind+' · '+x.name:[x.date,x.precision,x.name,x.title,x.body,x.url].filter(Boolean).join(' · ')):String(v).split('\n')}
+const changes=computed(()=>selectedVersion.value>1?Object.keys(fields).map(k=>({label:fields[k],before:lines(previous.value,k),after:lines(current.value,k)})).filter(x=>JSON.stringify(x.before)!==JSON.stringify(x.after)):[])
+async function loadVersion(number){
+ selectedVersion.value=number
+ current.value=number===item.value.revision?item.value.document:await api(base+'/revisions/'+number)
+ previous.value=number>1?await api(base+'/revisions/'+(number-1)):{}
+}
+async function init(){
+ try{item.value=await api(base);history.value=await api(base+'/revisions');await loadVersion(Number(props.version)||item.value.revision)}
+ catch(e){error.value=e.message}
+}
+async function restore(){
+ const reason=prompt('将第 '+selectedVersion.value+' 版恢复为新版本，请填写公开说明')
+ if(!reason)return
+ try{const row=await api('admin/'+base);await api('admin/'+base+'/revisions/'+selectedVersion.value+'/restore',{changeNote:reason,rowVersion:row.rowVersion});await init();msg('已恢复为新版本')}catch(e){msg(e.message)}
+}
+onMounted(init)
+</script>
+<template>
+<section class="narrow"><a href="#/home">← 事件通报</a><div v-if="error" class="empty">{{error}}</div>
+<template v-if="d"><div class="row apart"><div><small>事件发生于 {{date(d.occurredOn,d.precision)}} · 平台通报于 {{time(item.publishedAt)}}</small><h1>{{d.title}}</h1></div><a v-if="state.user?.role==='ADMIN'" :href="'#/admin/'+id">编辑事件</a></div>
+<div class="history entry"><button class="history-toggle" :aria-expanded="historyExpanded" @click="historyExpanded=!historyExpanded">{{historyExpanded?'收起':'修改历史'}} <span>（{{history.length}}）</span><b>{{historyExpanded?'−':'＋'}}</b></button>
+<div v-if="historyExpanded" class="revision-list"><a v-for="r in history" :key="r.number" :href="'#/events/'+id+'/revision/'+r.number" :class="{chosen:Number(props.version||item.revision)===r.number}"><b>v{{r.number}}</b><span>{{time(r.createdAt)}}</span><span>{{r.note}}</span><span v-if="r.restoredFrom">恢复自 v{{r.restoredFrom}}</span></a></div>
+<div v-if="selectedVersion" class="revision-actions"><span>正在查看 v{{selectedVersion}} 页面</span><button v-if="state.user?.role==='ADMIN'&&selectedVersion<item.revision" @click="restore">恢复此版本</button></div></div>
+<div v-if="selectedVersion<item.revision" class="entry old-version"><span>历史版本 v{{selectedVersion}}</span><a :href="'#/events/'+id">返回最新版本 →</a></div>
+<details v-if="changes.length" class="entry change-details"><summary>本版本变动 · {{changes.length}} 个字段</summary><div v-for="x in changes" :key="x.label" class="change-group"><b>{{x.label}}</b><div class="change-columns"><div><small>修改前</small><p v-for="(v,i) in x.before" :key="i" class="change-before">{{v}}</p></div><div><small>v{{selectedVersion}}</small><p v-for="(v,i) in x.after" :key="i" class="change-after">{{v}}</p></div></div></div></details>
+<div class="row entry"><a v-if="state.user?.role==='ADMIN' && selectedVersion===item.revision" :href="'#/admin/'+id+'/tags'">编辑标签</a><button v-for="t in d.tags" :key="t.id" class="pill blue" @click="follow(t)">{{t.name}} {{state.user?.tags.includes(t.id)?'✓':'＋'}}</button></div><p class="lead">{{d.summary}}</p>
+<template v-for="key in ['description','organization','affected','impact','response']" :key="key"><div v-if="d[key]" class="entry"><h3>{{fields[key]}}</h3><p class="prose">{{d[key]}}</p></div></template>
+<details v-if="reading" class="entry original"><summary>{{reading.kind==='excerpt'?'来源报道节选':'来源报道原文'}} · {{reading.source}}</summary><p class="reading-meta"><b v-if="reading.title">{{reading.title}}　</b><a :href="reading.url" target="_blank" rel="noreferrer">查看来源 ↗</a></p><p class="prose reading-body">{{reading.body}}</p></details>
+<div class="entry" v-if="d.timeline?.length"><h3>时间线</h3><div class="node" v-for="(n,i) in d.timeline" :key="i"><small>{{date(n.date,n.precision)}}</small>　<b>{{n.title}}</b><a v-if="n.url" :href="n.url" target="_blank" rel="noreferrer"> ↗</a><p>{{n.body}}</p></div></div>
+<div class="entry"><h3>公开来源 <small>来源日期独立记录</small></h3><a class="source" v-for="s in d.sources" :key="s.url" :href="s.url" target="_blank" rel="noreferrer">{{s.name}} ↗ <small>{{s.date}}</small><p>{{s.title}}</p></a><a v-if="item.seedId" :href="'https://incidentdatabase.ai/cite/'+item.seedId+'/'" target="_blank" rel="noreferrer">AI Incident Database #{{item.seedId}} ↗</a></div>
+<div v-if="item.reports?.length" class="entry linked-list"><h3>相关线索 <small>{{item.reports.length}} 条</small></h3><a v-for="r in item.reports" :key="r.id" :href="'#/reports/'+r.id"><small>{{r.state}} · {{time(r.createdAt)}}</small><br>{{r.title}} ↗<p class="clamp">{{r.excerpt}}</p></a></div>
+<div v-if="item.posts?.length" class="entry linked-list"><h3>社区讨论 <small>最近 {{item.posts.length}} 条</small></h3><a v-for="p in item.posts" :key="p.id" :href="'#/posts/'+p.id">{{p.title}} ↗</a></div>
+<div v-if="item.related?.length" class="entry related-events"><h3>相关事件</h3><div class="related-grid"><a v-for="r in item.related" :key="r.id" :href="'#/events/'+r.id" class="related-card"><small>{{r.matchedTags}}</small><b>{{r.title}}</b><span>{{date(r.occurredOn)}}</span></a></div></div>
+<Community kind="COMMENT" :parent="Number(id)"/></template></section>
+</template>
