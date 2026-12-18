@@ -31,13 +31,21 @@ onUnmounted(()=>clearInterval(timer))
 </script>
 <template>
 <header><div class="wrap bar">
-<a class="brand" href="#/home"><svg viewBox="0 0 36 36" width="32" height="32" aria-hidden="true"><rect width="36" height="36" rx="9" fill="#3158e8"/><path d="M6 24 15 9h6l-9 15zm10 0 6-10 8 13H19l2-4h2l-1-2-2 3Z" fill="white"/></svg>AI 安全事件通报</a>
-<nav><a v-for="(name,key) in {home:'事件通报',reports:'线索',posts:'社区',topics:'标签订阅',stats:'统计'}" :key="key" :class="{active:area===key||key==='home'&&area==='events'}" :href="'#/'+key">{{name}}</a>
-<a v-if="state.user?.role==='ADMIN'" href="#/admin" :class="{active:area==='admin'}">管理后台</a></nav>
-<div class="row user" v-if="state.user"><a href="#/notices">通知 <b v-if="state.user.unread">{{state.user.unread}}</b></a><a class="nickname" href="#/profile">{{state.user.nickname}}</a></div>
-<button class="login" v-else @click="state.auth=true">登录 / 注册</button>
+ <a class="brand" href="#/home"><img src="/mark.svg" width="43" height="40" alt="">AI 安全事件通报</a>
+ <nav aria-label="主导航">
+  <a v-for="(name,key) in {home:'事件通报',reports:'线索',posts:'社区',stats:'数据统计'}" :key="key" :class="{active:area===key||key==='home'&&area==='events'}" :href="'#/'+key">{{name}}</a>
+  <a v-if="state.user?.role==='ADMIN'" href="#/admin" :class="{active:area==='admin'}">管理后台</a>
+ </nav>
+ <div class="row user">
+  <a href="#/topics" :class="{active:area==='topics'}"><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 17h16l-2-4V9a6 6 0 0 0-12 0v4ZM10 20q2 2 4 0"/></svg>标签订阅</a>
+  <template v-if="state.user">
+   <a href="#/notices" :class="{active:area==='notices'}">通知 <b v-if="state.user.unread">{{state.user.unread}}</b></a>
+   <a class="nickname" href="#/profile" :title="state.user.nickname">{{state.user.nickname}}</a>
+  </template>
+  <button class="login" v-else @click="state.auth=true">登录 / 注册</button>
+ </div>
 </div></header>
-<main class="wrap">
+<main class="wrap" :class="{'reading-site':area==='home'||area==='events'}">
 <div v-if="error" class="empty">{{error}} <button @click="init">重新连接</button></div>
 <template v-else-if="ready">
 <Home v-if="area==='home'"/>
