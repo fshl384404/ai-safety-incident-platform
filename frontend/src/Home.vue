@@ -6,6 +6,13 @@ const defaults={keyword:'',year:'',threatTagId:'',tagId:'',from:'',to:'',sort:'p
 const f=reactive({...defaults,...JSON.parse(sessionStorage.getItem('catalog')||'{}')})
 const page=ref(1),advanced=ref(!!(f.from||f.to))
 const threats=computed(()=>state.facets.items.filter(t=>t.kind==='威胁类型'))
+const activeFilters=computed(()=>[
+ f.keyword&&{key:'keyword',label:`搜索：${f.keyword}`},
+ f.year&&{key:'year',label:`发生年份：${f.year}`},
+ f.threatTagId&&{key:'threatTagId',label:state.facets.items.find(t=>t.id===Number(f.threatTagId))?.name||'威胁类型'},
+ f.tagId&&{key:'tagId',label:state.facets.items.find(t=>t.id===Number(f.tagId))?.name||'标签'},
+ f.from&&{key:'from',label:`发布自 ${f.from}`},f.to&&{key:'to',label:`发布至 ${f.to}`}
+].filter(Boolean))
 watch(f,()=>{page.value=1;sessionStorage.setItem('catalog',JSON.stringify(f))},{flush:'sync'})
 const {data,pending,error,load}=results(()=> 'events?'+new URLSearchParams({...f,page:page.value,size:10}))
 function reset(){Object.assign(f,defaults);page.value=1}
@@ -37,7 +44,7 @@ onMounted(facets)
 <g fill="#3158e8" stroke="#f4f7ff" stroke-width="3"><circle v-for="p in [[71,46],[176,46],[380,152],[480,38],[120,99],[421,152]]" :key="p[0]" :cx="p[0]" :cy="p[1]" r="6"/><circle cx="267" cy="95" r="18"/><circle cx="267" cy="95" r="5" fill="white"/></g></svg>
 </section>
 <div class="layout" id="catalog"><section>
-<div class="row apart"><h2>最新通报 <small aria-live="polite">{{data.total}} 条</small></h2>
+<div class="catalog-head row apart"><div><small class="eyebrow">公开事件数据库</small><h2>最新通报 <small aria-live="polite">{{data.total}} 条</small></h2></div>
 <select v-model="f.sort" aria-label="排序"><option value="published">最新发布</option><option value="occurred">最近发生</option><option value="updated">最近更新</option><option value="relevance">相关度</option></select></div>
 <div class="filters"><input type="search" class="search" v-model.trim="f.keyword" aria-label="搜索事件" placeholder="搜索事件、产品或组织">
 <select v-model="f.year" aria-label="发生年份"><option value="">发生年份</option><option v-for="y in state.facets.years" :key="y">{{y}}</option></select>
@@ -45,6 +52,7 @@ onMounted(facets)
 <select v-model="f.tagId" aria-label="其他标签"><option value="">其他标签</option><optgroup v-for="k in kinds().filter(k=>k!=='威胁类型')" :key="k" :label="k"><option v-for="t in state.facets.items.filter(t=>t.kind===k)" :key="t.id" :value="t.id">{{t.name}}</option></optgroup></select>
 <button @click="advanced=!advanced" :class="{chosen:f.from||f.to}">发布日期 {{advanced?'−':'＋'}}</button><button class="link" @click="reset">重置</button></div>
 <div v-if="advanced" class="row range"><label>发布起日<input type="date" v-model="f.from"></label><label>发布止日<input type="date" v-model="f.to"></label></div>
+<div v-if="activeFilters.length" class="active-filters"><small>当前筛选</small><button v-for="filter in activeFilters" :key="filter.key" type="button" @click="f[filter.key]=''">{{filter.label}} ×</button><button type="button" class="clear-filters" @click="reset">清除全部</button></div>
 <Pages v-bind="{data,error,pending}" @retry="load" @page="turn">
 <template #empty>没有符合条件的事件 <button @click="reset">清除筛选</button></template>
 <article class="event-row" v-for="e in data.items" :key="e.id">

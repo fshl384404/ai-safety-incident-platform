@@ -4,6 +4,8 @@ import {api,go,msg,results,facets,time} from './api'
 import Pages from './Pages.vue'
 const tab=ref('events'),page=ref(1),stats=ref({}),q=ref(''),status=ref(''),edit=ref(null),reason=ref(''),choices=ref([]),matches=ref([]),search=ref('')
 const tabs={events:'事件',reports:'线索',content:'帖子和评论',tags:'标签',users:'用户',flags:'举报',audit:'审计'}
+const primaryTabs=['events','reports','content'],secondaryTabs=['tags','users','flags','audit']
+const statCards=[['users','注册用户','users'],['pending','待审线索','reports'],['flags','待处理举报','flags'],['drafts','事件草稿','events']]
 const statuses={PUBLISHED:'已发布',DRAFT:'草稿',ARCHIVED:'已归档',MERGED:'已合并'}
 const states={VISIBLE:'公开',HIDDEN:'隐藏',DELETED:'已删除'}
 const {data,error,pending,load}=results(()=> (tab.value==='events'?'admin/events?':'admin/manage/'+tab.value+'?')+new URLSearchParams({page:page.value,status:status.value,q:q.value}))
@@ -32,8 +34,8 @@ async function submit(){
 </script>
 <template>
 <section class="admin-view"><div class="row apart"><h1>管理后台</h1><a href="#/home">返回首页 ↗</a></div>
-<div class="stats"><div v-for="(name,k) in {users:'注册用户',pending:'待审线索',flags:'待处理举报',drafts:'事件草稿'}" :key="k"><b>{{stats[k]}}</b><small>{{name}}</small></div></div>
-<div class="admin-tabs"><button v-for="(label,key) in tabs" :key="key" :class="{chosen:tab===key}" @click="tab=key;q='';status=''">{{label}}</button></div>
+<div class="stats"><button v-for="[key,name,target] in statCards" :key="key" class="admin-stat" @click="tab=target;page=1;status=key==='drafts'?'DRAFT':'';q=''" :class="{chosen:tab===target&&key!=='users'}"><b>{{stats[key]??0}}</b><small>{{name}}</small><span v-if="target!=='events' || key==='drafts'">进入{{tabs[target]}}</span></button></div>
+<div class="admin-tabs"><div class="admin-tab-group"><small>内容工作区</small><button v-for="key in primaryTabs" :key="key" :class="{chosen:tab===key}" @click="tab=key;q='';status=''">{{tabs[key]}}</button></div><div class="admin-tab-group"><small>平台管理</small><button v-for="key in secondaryTabs" :key="key" :class="{chosen:tab===key}" @click="tab=key;q='';status=''">{{tabs[key]}}</button></div></div>
 <div class="row">
 <template v-if="tab==='events'"><button class="primary" @click="go('admin/new')">新建事件 ＋</button><select v-model="status"><option value="">全部状态</option><option v-for="(name,key) in statuses" :value="key" :key="key">{{name}}</option></select></template>
 <button v-if="tab==='tags'" @click="edit={id:0,active:true}">新建标签</button>

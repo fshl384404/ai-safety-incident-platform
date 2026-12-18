@@ -91,7 +91,7 @@ async function flag(c){
 <div class="row"><button class="primary" :disabled="saving">{{editing?'保存修改':comment?'发表评论':report?'提交线索':'发布帖子'}}</button><button v-if="editing" type="button" @click="editing=null">取消</button></div>
 </form>
 <Pages v-if="!id" v-bind="{data,error,pending}" @page="page=$event" @retry="load">
-<template #empty>{{comment?'暂无评论':report?'暂无相关线索':'暂无帖子'}}</template>
+<template #empty>{{keyword?`没有找到包含“${keyword}”的${report?'线索':'帖子'}。`:comment?'暂无评论':report?'暂无相关线索':'暂无帖子'}}</template>
 <article class="entry" v-for="c in data.items" :key="c.id"><small>{{c.nickname}} · {{time(c.createdAt)}} {{report?c.state:comment?'':c.comments+' 条评论'}}</small>
 <h3 v-if="!comment"><a :href="'#/'+route+'/'+c.id"><template v-for="(part,i) in highlight(c.title)" :key="i"><mark v-if="part.match">{{part.text}}</mark><template v-else>{{part.text}}</template></template></a></h3><p :class="comment?'prose':'clamp'"><template v-for="(part,i) in highlight(c.body)" :key="i"><mark v-if="part.match">{{part.text}}</mark><template v-else>{{part.text}}</template></template></p><a v-if="c.kind==='POST'&&c.eventId" class="linked-event" :href="'#/events/'+c.eventId">关联事件 ↗</a><small>{{c.labels}}</small>
 <div class="row actions" v-if="comment"><template v-if="state.user?.id===c.author"><button @click="editing={...c};$el.querySelector('textarea').focus()">编辑</button><button @click="remove(c)">删除</button></template><button @click="flag(c)">举报</button></div>
