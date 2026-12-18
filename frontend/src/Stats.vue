@@ -1,4 +1,5 @@
 <script setup>
+import PageBanner from './PageBanner.vue'
 import {ref,onMounted,onBeforeUnmount,nextTick} from 'vue'
 import {init,use} from 'echarts/core'
 import {BarChart,LineChart,PieChart} from 'echarts/charts'
@@ -15,7 +16,7 @@ function browse(key,row){
  sessionStorage.setItem('catalog',JSON.stringify(filter))
  go('home')
 }
-const colors=['#3158e8','#098681','#7056cc','#e29c32','#dc6672','#398fc1','#7b9a42','#a56a9e','#5c789e','#bd7548','#668a9a','#ae9d45','#8e75ba','#3a977d']
+const colors=['#284fff','#098681','#7056cc','#e29c32','#dc6672','#398fc1','#7b9a42','#a56a9e','#5c789e','#bd7548','#668a9a','#ae9d45','#8e75ba','#3a977d']
 function draw(el,key,rows){
  const years=key==='years',threats=key==='threats'
  const lineRows=years?(()=>{
@@ -29,12 +30,13 @@ function draw(el,key,rows){
  const count={type:'value',minInterval:1,splitNumber:4,axisLabel:{show:years},splitLine:{lineStyle:{color:'#eef1f7'}}}
  const chart=init(el,null,{renderer:'svg'})
  charts.push(chart)
+ if(matchMedia('(prefers-reduced-motion: reduce)').matches||sessionStorage.getItem('orbit')==='off')chart.setOption({animation:false})
  if(years){
   chart.setOption({tooltip:{trigger:'axis',renderMode:'richText',confine:true},grid:{top:20,left:38,bottom:34,right:22},
    xAxis:{...category,boundaryGap:false,axisLabel:{...category.axisLabel,interval:'auto',showMaxLabel:true}},yAxis:{...count,axisLabel:{show:true}},
    series:[{type:'line',name:'收录事件数',data:lineRows.map(r=>r.total||{value:0,symbol:'none'}),showAllSymbol:true,symbol:'circle',symbolSize:7,
-    lineStyle:{width:3,color:'#3158e8'},itemStyle:{color:'#3158e8'},
-    areaStyle:{color:'rgba(49,88,232,.10)'},emphasis:{focus:'series'}}]})
+    lineStyle:{width:3,color:'#284fff'},itemStyle:{color:'#284fff'},
+    areaStyle:{color:{type:'linear',x:0,y:0,x2:0,y2:1,colorStops:[{offset:0,color:'#284fff66'},{offset:1,color:'#284fff04'}]}},emphasis:{focus:'series'}}]})
   chart.on('click','series',e=>{const row=lineRows[e.dataIndex];if(row?.total)browse(key,row)})
  }else if(threats){
    chart.setOption({color:colors,tooltip:{trigger:'item',renderMode:'richText',confine:true,
@@ -67,7 +69,7 @@ onBeforeUnmount(()=>{window.removeEventListener('resize',resize);dispose()})
 </script>
 <template>
 <section class="stats-page">
- <div class="row apart"><h1>事件统计</h1><a href="#/home">返回事件通报 →</a></div>
+ <PageBanner title="事件统计" kind="stats"><a href="#/home">返回事件通报 →</a></PageBanner>
  <div v-if="error" class="empty">{{error}} <button @click="load">重试</button></div>
  <div v-else-if="!data" class="empty">正在加载统计…</div>
  <template v-else>

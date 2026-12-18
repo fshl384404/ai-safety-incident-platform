@@ -1,4 +1,5 @@
 <script setup>
+import PageBanner from './PageBanner.vue'
 import {ref,watch,onUnmounted} from 'vue'
 import {state,results,time,go,signed,api,msg} from './api'
 import Pages from './Pages.vue'
@@ -60,12 +61,13 @@ async function flag(c){
 }
 </script>
 <template>
-<section :class="comment?'entry':'narrow'">
+<section :class="comment?'entry comments':id?'narrow story':'narrow feed-list'">
 <a v-if="id" :href="'#/'+route">← {{report?'线索列表':'社区'}}</a>
 <template v-if="id && id!=='new'">
 <p v-if="error">{{error}}</p>
-<article v-else-if="data.id" class="entry">
-<small>{{data.nickname}} · {{time(data.createdAt)}} {{data.kind==='REPORT'?data.state:''}}</small>
+<article v-else-if="data.id" class="entry story-item">
+<div class="story-head">
+<div class="row author"><span class="avatar" aria-hidden="true" :style="{'--tone':(data.author%6)*17+195}">{{Array.from(data.nickname||'用户').slice(-2).join('')}}</span><b>{{data.nickname}}</b><small>{{time(data.createdAt)}} {{data.kind==='REPORT'?data.state:''}}</small></div></div>
 <h2>{{data.title}}</h2><p class="prose">{{data.body}}</p>
 <a v-if="data.event" class="linked-event" :href="'#/events/'+data.event.id">关联事件 · {{data.event.title}} ↗</a>
 <small>{{data.labels}}</small> <a v-if="data.url" :href="data.url" target="_blank" rel="noreferrer">查看来源 ↗</a>
@@ -73,14 +75,21 @@ async function flag(c){
 <div class="row actions"><template v-if="data.author===state.user?.id&&data.kind==='POST'"><button @click="editing={...data};chooseEvent(data.event)">编辑</button><button @click="remove(data)">删除</button></template><button @click="flag(data)">举报</button></div>
 <Community v-if="data.kind==='POST'" kind="COMMENT" :parent="-data.id"/></article>
 </template>
-<template v-else-if="id==='new'"><h2>{{report?'提交线索':'发起讨论'}}</h2>
+<template v-else-if="id==='new'"><h1>{{report?'提交线索':'发起讨论'}}</h1>
 <p v-if="report">线索将公开展示，供编辑核实。请勿包含个人隐私。</p><p v-else>帖子可以关联一条已有事件，帮助读者从讨论回到通报记录。</p></template>
 <template v-else>
-<div class="row apart"><h2>{{comment?'评论':report?'公开线索':'社区讨论'}} <small>{{data.total}} 条</small></h2>
-<a v-if="!comment" class="primary button" :href="'#/'+route+'/new'">{{report?'提交线索':'发起讨论'}} ＋</a></div>
-<label v-if="!comment" class="community-search"><span class="sr-only">搜索{{report?'线索':'帖子'}}</span><input v-model.trim="keyword" type="search" @input="page=1" :placeholder="'搜索'+(report?'线索标题、正文或关联事件':'帖子标题、正文或关联事件')"></label>
-<select v-if="report" v-model="filter" @change="page=1"><option value="">全部状态</option><option>待审核</option><option>已处理</option></select>
-<select v-else-if="!comment" v-model="sort" @change="page=1"><option value="">最新发布</option><option value="hot">评论最多</option></select>
+<h2 v-if="comment">评论 <small>{{data.total}} 条</small></h2>
+<template v-else>
+ <PageBanner :kind="route" :title="report?'公开线索':'社区讨论'">
+  <template #count>{{data.total}} 条</template>
+  <a class="primary button" :href="'#/'+route+'/new'">＋ {{report?'提交线索':'发起讨论'}}</a>
+ </PageBanner>
+ <div class="row feed-tools">
+ <label class="community-search"><span class="sr-only">搜索{{report?'线索':'帖子'}}</span><input v-model.trim="keyword" type="search" @input="page=1" :placeholder="'搜索'+(report?'线索标题、正文或关联事件':'帖子标题、正文或关联事件')"></label>
+<select aria-label="线索状态" v-if="report" v-model="filter" @change="page=1"><option value="">全部状态</option><option>待审核</option><option>已处理</option></select>
+<select aria-label="帖子排序" v-else v-model="sort" @change="page=1"><option value="">最新发布</option><option value="hot">评论最多</option></select>
+ </div>
+</template>
 </template>
 <form v-if="comment||id==='new'||editing" @submit.prevent="send">
 <label v-if="!comment">标题<input v-model="(editing||form).title" required maxlength="250"></label>
@@ -92,7 +101,11 @@ async function flag(c){
 </form>
 <Pages v-if="!id" v-bind="{data,error,pending}" @page="page=$event" @retry="load">
 <template #empty>{{keyword?`没有找到包含“${keyword}”的${report?'线索':'帖子'}。`:comment?'暂无评论':report?'暂无相关线索':'暂无帖子'}}</template>
-<article class="entry" v-for="c in data.items" :key="c.id"><small>{{c.nickname}} · {{time(c.createdAt)}} {{report?c.state:comment?'':c.comments+' 条评论'}}</small>
+<article class="entry feed-item" v-for="c in data.items" :key="c.id"><div class="row author">
+ <span class="avatar" aria-hidden="true" :style="{'--tone':(c.author%6)*17+195}">{{Array.from(c.nickname||'用户').slice(-2).join('')}}</span>
+ <b>{{c.nickname}}</b><small>{{time(c.createdAt)}}</small>
+ <span v-if="!comment" class="indicator" :class="{pending:report&&c.state==='待审核'}">{{report?c.state:c.comments+' 条评论'}}</span>
+</div>
 <h3 v-if="!comment"><a :href="'#/'+route+'/'+c.id"><template v-for="(part,i) in highlight(c.title)" :key="i"><mark v-if="part.match">{{part.text}}</mark><template v-else>{{part.text}}</template></template></a></h3><p :class="comment?'prose':'clamp'"><template v-for="(part,i) in highlight(c.body)" :key="i"><mark v-if="part.match">{{part.text}}</mark><template v-else>{{part.text}}</template></template></p><a v-if="c.kind==='POST'&&c.eventId" class="linked-event" :href="'#/events/'+c.eventId">关联事件 ↗</a><small>{{c.labels}}</small>
 <div class="row actions" v-if="comment"><template v-if="state.user?.id===c.author"><button @click="editing={...c};$el.querySelector('textarea').focus()">编辑</button><button @click="remove(c)">删除</button></template><button @click="flag(c)">举报</button></div>
 </article></Pages></section>

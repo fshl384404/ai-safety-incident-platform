@@ -34,12 +34,12 @@ async function submit(){
 </script>
 <template>
 <section class="admin-view"><div class="row apart"><h1>管理后台</h1><a href="#/home">返回首页 ↗</a></div>
-<div class="stats"><button v-for="[key,name,target] in statCards" :key="key" class="admin-stat" @click="tab=target;page=1;status=key==='drafts'?'DRAFT':'';q=''" :class="{chosen:tab===target&&key!=='users'}"><b>{{stats[key]??0}}</b><small>{{name}}</small><span v-if="target!=='events' || key==='drafts'">进入{{tabs[target]}}</span></button></div>
+<div class="stats"><button v-for="[key,name,target] in statCards" :key="key" class="admin-stat" @click="tab=target;page=1;status=key==='drafts'?'DRAFT':'';q=''" :class="{chosen:tab===target&&(key!=='drafts'||status==='DRAFT')}"><b>{{stats[key]??0}}</b><small>{{name}}</small><span aria-hidden="true">↗</span></button></div>
 <div class="admin-tabs"><div class="admin-tab-group"><small>内容工作区</small><button v-for="key in primaryTabs" :key="key" :class="{chosen:tab===key}" @click="tab=key;q='';status=''">{{tabs[key]}}</button></div><div class="admin-tab-group"><small>平台管理</small><button v-for="key in secondaryTabs" :key="key" :class="{chosen:tab===key}" @click="tab=key;q='';status=''">{{tabs[key]}}</button></div></div>
-<div class="row">
+<div class="row admin-tools">
 <template v-if="tab==='events'"><button class="primary" @click="go('admin/new')">新建事件 ＋</button><select v-model="status"><option value="">全部状态</option><option v-for="(name,key) in statuses" :value="key" :key="key">{{name}}</option></select></template>
 <button v-if="tab==='tags'" @click="edit={id:0,active:true}">新建标签</button>
-<input style="max-width:300px" v-if="['users','events'].includes(tab)" type="search" v-model="q" :placeholder="tab==='users'?'用户名或昵称':'搜索事件'">
+<input v-if="['users','events'].includes(tab)" type="search" v-model="q" :placeholder="tab==='users'?'用户名或昵称':'搜索事件'">
 </div>
 <form class="panel" v-if="edit" @submit.prevent="submit">
 <template v-if="tab==='tags'"><label>标签名称<input required v-model="edit.name" maxlength="80"></label><label>分类<input v-model="edit.kind" required maxlength="35"></label></template>
@@ -49,7 +49,7 @@ async function submit(){
 <div class="choices"><label v-for="e in matches" :key="e.id" class="check"><input type="checkbox" v-model="choices" :value="e.id">#{{e.id}} {{e.title}}</label></div></template>
 <div class="row"><button class="primary">确认保存</button><button type="button" @click="edit=null">取消</button></div></form>
 <Pages v-bind="{data,error,pending}" @retry="load" @page="page=$event">
-<article v-for="r in data.items" :key="r.id" class="admin-row">
+<article v-for="r in data.items" :key="r.id" class="admin-row" :class="{record:tab==='events'}">
 <template v-if="tab==='events'"><small>#{{r.id}} · {{statuses[r.status]}} · v{{r.revision}}</small><h3><a :href="'#/admin/'+r.id">{{r.title}}</a></h3><a v-if="r.status==='PUBLISHED'" :href="'#/events/'+r.id">查看公开页 ↗</a></template>
 <template v-else-if="['reports','content'].includes(tab)"><small>#{{r.id}} · {{r.kind==='REPORT'?r.state:r.kind==='POST'?'帖子':'评论'}} · {{states[r.visibility]}} · {{r.nickname}} · {{time(r.createdAt)}}</small>
 <h3>{{r.title}}</h3><p class="prose">{{r.body}}</p><p v-if="r.answer">{{r.answer}}</p>
