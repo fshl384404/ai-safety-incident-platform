@@ -14,8 +14,7 @@ import static edu.course.aisafety.platform.Sessions.uid;
 class PlatformController {
     private final Store store;
     private final JdbcTemplate db;
-    private final LocalReading reading;
-    PlatformController(Store store,LocalReading reading){this.store=store;db=store.db;this.reading=reading;}
+    PlatformController(Store store){this.store=store;db=store.db;}
 
     @GetMapping("/tags")
     Object facets(){
@@ -32,7 +31,9 @@ class PlatformController {
     Object events(@RequestParam Map<String,String> filters,@RequestParam(defaultValue="1") int page,
                   @RequestParam(defaultValue="20") int size,jakarta.servlet.http.HttpServletRequest request){
         boolean admin=request.getRequestURI().startsWith("/api/admin/");
-        String sql="select id,title,summary,occurred_on occurredOn,published_at publishedAt,updated_at updatedAt,revision,status,"+
+        String sql="select id,coalesce(nullif(json_unquote(document->'$.titleZh'),''),title) title,"+
+            "coalesce(nullif(json_unquote(document->'$.summaryZh'),''),summary) summary,"+
+            "occurred_on occurredOn,published_at publishedAt,updated_at updatedAt,revision,status,"+
             "json_extract(document,'$.tags') tags,json_unquote(document->'$.precision') datePrecision,json_length(document,'$.sources') sourceCount "+
             "from incident i where 1=1";
         var params=new ArrayList<Object>();
@@ -40,8 +41,8 @@ class PlatformController {
         if(!status.isBlank()){sql+=" and status=?";params.add(status);}
         String keyword=filters.getOrDefault("keyword",filters.getOrDefault("q","")).strip();
         if(!keyword.isEmpty()){
-            sql+=" and (locate(?,title)>0 or locate(?,summary)>0 or locate(?,lower(cast(document as char)))>0)";
-            params.addAll(List.of(keyword,keyword,keyword.toLowerCase(Locale.ROOT)));
+            sql+=" and (locate(?,coalesce(nullif(json_unquote(document->'$.titleZh'),''),title))>0 or locate(?,coalesce(nullif(json_unquote(document->'$.summaryZh'),''),summary))>0 or locate(?,title)>0 or locate(?,summary)>0 or locate(?,lower(cast(document as char)))>0)";
+            params.addAll(List.of(keyword,keyword,keyword,keyword,keyword.toLowerCase(Locale.ROOT)));
         }
         if(filters.containsKey("year") && !filters.get("year").isBlank()){
             LocalDate start=LocalDate.of(Integer.parseInt(filters.get("year")),1,1);
@@ -73,7 +74,7 @@ class PlatformController {
         sql+=switch(filters.getOrDefault("sort",admin?"updated":"published")){
             case "occurred" -> "occurred_on desc,";
             case "updated" -> "updated_at desc,";
-            case "relevance" -> {params.add(keyword); yield "(locate(?,title)>0) desc,";}
+            case "relevance" -> {params.add(keyword); yield "(locate(?,coalesce(nullif(json_unquote(document->'$.titleZh'),''),title))>0) desc,";}
             default -> "";
         };
         var result=store.list(sql+"published_at desc,id desc",params,page,size);
@@ -85,8 +86,14 @@ class PlatformController {
     @GetMapping("/events/{id}")
     Object detail(@PathVariable long id){
         var detail=event(id,false);
-        var reading= this.reading.forEvent(detail.get("seedId"),(JsonNode)detail.get("document"));
-        if(reading!=null) detail.put("reading",reading);
+        var document=(JsonNode)detail.get("document");
+        for(var reading:db.queryForList("select url,source,title,kind,body from event_reading where event_id=?",id)){
+            for(JsonNode source:document.path("sources")) if(reading.get("url").equals(source.path("url").asText())) {
+                detail.put("reading",reading);
+                break;
+            }
+            if(detail.containsKey("reading")) break;
+        }
         detail.put("reports",db.queryForList("select c.id,c.title,c.state,c.created_at createdAt,left(c.body,140) excerpt from report_event r join contribution c on c.id=r.report_id where r.event_id=? and c.kind='REPORT' and c.visibility='VISIBLE' order by c.id desc",id));
         detail.put("posts",db.queryForList("select c.id,c.title from contribution c where c.event_id=? and c.kind='POST' and c.visibility='VISIBLE' order by c.id desc limit 6",id));
         detail.put("related",related(id));
@@ -101,7 +108,7 @@ class PlatformController {
 
     private List<Map<String,Object>> related(long id){
         return db.queryForList("""
-            select i.id,i.title,i.occurred_on occurredOn,i.published_at publishedAt,
+            select i.id,coalesce(nullif(json_unquote(i.document->'$.titleZh'),''),i.title) title,i.occurred_on occurredOn,i.published_at publishedAt,
                    sum(case when t.kind='威胁类型' then 3 when t.kind in ('模型','供应商') then 2 when t.kind='技术' then 1 else 0 end) score,
                    group_concat(distinct t.name order by t.kind,t.name separator '、') matchedTags
             from incident_tag base
@@ -130,21 +137,7 @@ class PlatformController {
             group by t.id order by total desc,t.name,t.id
             """);
         overview.put("totalTags",tags.size());
-        // Use exactly the same URL matching as the detail page, even after source edits.
-        long withReading=db.query("""
-            select seed_id,json_object('urls',json_extract(document,'$.sources[*].url')) urls
-            from incident where status='PUBLISHED' and seed_id is not null
-            """,rs->{
-                long count=0;
-                while(rs.next()){
-                    String url=reading.url(rs.getInt("seed_id"));
-                    if(url==null) continue;
-                    var urls=store.json(rs.getString("urls")).path("urls");
-                    for(var source:urls) if(url.equals(source.asText())) {count++;break;}
-                }
-                return count;
-            });
-        overview.put("withReading",withReading);
+        overview.put("withReading",store.count("select count(distinct event_id) from event_reading r join incident i on i.id=r.event_id where i.status='PUBLISHED'"));
         var years=db.queryForList("""
             select year(occurred_on) label,count(*) total from incident where status='PUBLISHED' and occurred_on is not null
             group by year(occurred_on) order by label
@@ -182,7 +175,7 @@ class PlatformController {
     }
     @GetMapping("/notices")
     Object notices(@RequestParam(defaultValue="1") int page){
-        return store.list("select n.id,i.title,n.event_id eventId,n.matched,n.seen,n.created_at createdAt from notice n join incident i on i.id=n.event_id where n.user_id=? and i.status='PUBLISHED' order by n.id desc",List.of(uid()),page,20);
+        return store.list("select n.id,coalesce(nullif(json_unquote(i.document->'$.titleZh'),''),i.title) title,n.event_id eventId,n.matched,n.seen,n.created_at createdAt from notice n join incident i on i.id=n.event_id where n.user_id=? and i.status='PUBLISHED' order by n.id desc",List.of(uid()),page,20);
     }
     @PostMapping("/notices/{id}")
     void read(@PathVariable long id){db.update("update notice set seen=1 where user_id=? and (id=? or ?=0)",uid(),id,id);}

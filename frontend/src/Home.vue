@@ -66,10 +66,6 @@ onBeforeUnmount(()=>alive=false)
 <section id="catalog" class="wrap">
  <div class="filters catalog-head">
   <h2>{{activeFilters.length?'筛选结果':f.sort==='published'?'最新通报':'事件通报'}} <small aria-live="polite">{{data.total}} 条</small></h2>
-  <div class="row shortcuts">
-   <button :aria-pressed="!f.threatTagId" @click="f.threatTagId=''">全部</button>
-   <button v-for="t in threats.slice(0,3)" :key="t.id" :aria-pressed="f.threatTagId===t.id" @click="f.threatTagId=t.id">{{t.name}}</button>
-  </div>
   <input type="search" class="search" v-model.trim="f.keyword" aria-label="搜索事件" placeholder="搜索事件、产品或组织">
   <button class="refine" :aria-expanded="advanced" aria-controls="options" @click="advanced=!advanced">
    <svg width="17" height="17" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" fill="none" aria-hidden="true"><path d="M2 7h5m4 0h11M2 17h11m4 0h5"/><circle cx="9" cy="7" r="2"/><circle cx="15" cy="17" r="2"/></svg>筛选与排序
@@ -88,9 +84,6 @@ onBeforeUnmount(()=>alive=false)
   <div class="row range"><label>发布起日<input type="date" v-model="f.from"></label><label>发布止日<input type="date" v-model="f.to"></label></div>
 
   <div class="row"><small>热门标签</small><button class="pill" v-for="t in state.facets.items.filter(t=>t.kind!=='威胁类型'&&t.total).slice(0,9)" :key="t.id" @click="f.tagId=t.id">{{t.name}}</button></div>
-  <details class="distribution"><summary>威胁类型分布 · 全部 {{state.facets.total}} 条通报</summary>
-   <div><button class="stat" v-for="t in threats.filter(t=>t.total)" :key="t.id" @click="f.threatTagId=f.threatTagId===t.id?'':t.id" :class="{blue:f.threatTagId===t.id}"><span>{{t.name}}</span><b>{{t.total}}</b><i :style="{width:(100*t.total/threats[0]?.total)+'%'}"></i></button></div>
-  </details>
  </div>
 <div v-if="activeFilters.length" class="active-filters"><small>当前筛选</small><button v-for="filter in activeFilters" :key="filter.key" type="button" @click="f[filter.key]=''">{{filter.label}} ×</button><button type="button" class="clear-filters" @click="reset">清除全部</button></div>
 <Pages v-bind="{data,error,pending}" @retry="load" @page="turn">

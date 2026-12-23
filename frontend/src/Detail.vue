@@ -35,13 +35,14 @@ onMounted(init)
 <template v-if="d"><div class="cover"><div class="wrap">
 <div class="row apart"><a href="#/home">← 事件通报</a><a href="#/reports/new">＋ 提交线索</a></div>
 <div v-if="selectedVersion&&selectedVersion<item.revision" class="entry old-version"><span>历史版本 v{{selectedVersion}}</span><a :href="'#/events/'+id">返回最新版本 →</a></div>
-<div class="detail-heading"><div><small>事件发生于 {{date(d.occurredOn,d.precision)}} · 平台通报于 {{time(item.publishedAt)}}</small><h1>{{d.title}}</h1>
+<div class="detail-heading"><div><small>事件发生于 {{date(d.occurredOn,d.precision)}} · 平台通报于 {{time(item.publishedAt)}}</small><h1>{{d.titleZh||d.title}}</h1>
 <a v-if="state.user?.role==='ADMIN'" :href="'#/admin/'+id">编辑事件</a></div>
 <EventArt :id="id" :tags="d.tags"/>
 </div></div></div>
 <div class="reading-body-wrap">
 <nav class="detail-nav" aria-label="事件内容导航"><button type="button" @click="jump('overview')">概览</button><button v-if="d.timeline?.length" type="button" @click="jump('timeline')">时间线</button><button type="button" @click="jump('sources')">来源</button><button type="button" @click="jump('history')">修改历史</button><button type="button" @click="jump('discussion')">讨论与线索</button></nav>
-<div id="overview" class="detail-overview"><div class="row entry"><a v-if="state.user?.role==='ADMIN' && selectedVersion===item.revision" :href="'#/admin/'+id+'/tags'">编辑标签</a><button v-for="t in d.tags" :key="t.id" class="pill blue" @click="follow(t)">{{t.name}} {{state.user?.tags.includes(t.id)?'✓':'＋'}}</button></div><p class="lead">{{d.summary}}</p></div>
+<div id="overview" class="detail-overview"><div class="row entry"><a v-if="state.user?.role==='ADMIN' && selectedVersion===item.revision" :href="'#/admin/'+id+'/tags'">编辑标签</a><button v-for="t in d.tags" :key="t.id" class="pill blue" @click="follow(t)">{{t.name}} {{state.user?.tags.includes(t.id)?'✓':'＋'}}</button></div><p class="lead">{{d.summaryZh||d.summary}}</p></div>
+<details class="entry original" v-if="d.titleZh||d.summaryZh"><summary>English original</summary><h3>{{d.title}}</h3><p class="prose reading-body">{{d.summary}}</p></details>
 <div id="history" class="history entry"><button class="history-toggle" :aria-expanded="historyExpanded" @click="historyExpanded=!historyExpanded">{{historyExpanded?'收起':'修改历史'}} <span>（{{history.length}}）</span><b>{{historyExpanded?'−':'＋'}}</b></button>
 <div v-if="historyExpanded" class="revision-list"><a v-for="r in history" :key="r.number" :href="'#/events/'+id+'/revision/'+r.number" :class="{chosen:Number(props.version||item.revision)===r.number}"><b>v{{r.number}}</b><span>{{time(r.createdAt)}}</span><span>{{r.note}}</span><span v-if="r.restoredFrom">恢复自 v{{r.restoredFrom}}</span></a></div>
 <div v-if="selectedVersion" class="revision-actions"><span>正在查看 v{{selectedVersion}} 页面</span><button v-if="state.user?.role==='ADMIN'&&selectedVersion<item.revision" @click="restore">恢复此版本</button></div></div>

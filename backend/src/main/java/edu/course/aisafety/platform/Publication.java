@@ -33,6 +33,8 @@ class Publication {
         ObjectNode doc=store.mapper.createObjectNode();
         doc.put("title",text(data,"title",300,true));
         doc.put("summary",text(data,"summary",5000,publishing));
+        doc.put("titleZh",text(data,"titleZh",300,false));
+        doc.put("summaryZh",text(data,"summaryZh",5000,false));
         JsonNode original=data.path("original");
         if(original.isObject()) {
             var source=doc.putObject("original");

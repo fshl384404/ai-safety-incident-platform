@@ -55,10 +55,10 @@ time b{color:var(--blue);font:600 24px/1.4 "Segoe UI",sans-serif;letter-spacing:
 .stat{display:flex;position:relative;justify-content:space-between;width:100%;padding:0 0 10px;margin-top:17px;border:none;border-radius:0;background:linear-gradient(#e9eef7,#e9eef7) left bottom/100% 4px no-repeat}
 .stat i{background:#4268ef;position:absolute;left:0;bottom:0;height:4px;border-radius:3px}
 .stat b{font-variant-numeric:tabular-nums}
-.pager,.empty{padding:28px 0;text-align:center;justify-content:center;color:var(--muted)}
+.pager,.empty{padding:28px 0;text-align:center;justify-content:center;color:var(--muted)}.pager input{width:66px;padding:7px 8px;text-align:center;font-variant-numeric:tabular-nums}.pager button{white-space:nowrap}
 footer.wrap{padding:24px 0;border-top:1px solid var(--line)}
 .narrow,.admin-view{margin:8px auto;max-width:850px}
-.detail-heading{align-items:flex-end;padding:26px 0 8px}.detail-heading h1{max-width:720px;margin:8px 0 0;font-size:clamp(30px,4vw,47px);line-height:1.2;letter-spacing:-.045em}.detail-nav{position:sticky;top:74px;z-index:3;display:flex;gap:3px;padding:10px 0;margin:0 0 8px;background:#fafbfeeb;border-bottom:1px solid var(--line);backdrop-filter:blur(12px)}.detail-nav button{border:0;background:transparent;border-radius:6px;color:var(--muted);padding:6px 11px;font-size:13px}.detail-nav button:hover{background:#eaf0ff;color:var(--blue)}[id]{scroll-margin-top:132px}.detail-overview .entry{border-top:0;padding-top:5px}.detail-discussion{margin-top:8px}
+.detail-heading{align-items:flex-end;padding:26px 0 8px}.detail-heading h1{max-width:720px;margin:8px 0 0;font-size:clamp(28px,3.4vw,40px);line-height:1.23;letter-spacing:-.038em}.detail-nav{position:sticky;top:74px;z-index:3;display:flex;gap:3px;padding:10px 0;margin:0 0 8px;background:#fafbfeeb;border-bottom:1px solid var(--line);backdrop-filter:blur(12px)}.detail-nav button{border:0;background:transparent;border-radius:6px;color:var(--muted);padding:6px 11px;font-size:13px}.detail-nav button:hover{background:#eaf0ff;color:var(--blue)}[id]{scroll-margin-top:132px}.detail-overview .entry{border-top:0;padding-top:5px}.detail-discussion{margin-top:8px}
 .narrow h1,.admin-view h1{font-size:clamp(26px,3vw,39px);line-height:1.4;letter-spacing:-.03em;margin:20px 0}
 .entry,.admin-row{border-top:1px solid var(--line);padding:18px 0;margin-top:14px}
 .source{display:block;margin:16px 0}.source p{margin:0;font-size:14px}

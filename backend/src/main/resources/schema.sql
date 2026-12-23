@@ -16,6 +16,11 @@ CREATE TABLE IF NOT EXISTS incident_tag (
  event_id BIGINT, tag_id BIGINT, PRIMARY KEY(event_id,tag_id), INDEX(tag_id,event_id),
  FOREIGN KEY(event_id) REFERENCES incident(id), FOREIGN KEY(tag_id) REFERENCES tag(id)
 );
+CREATE TABLE IF NOT EXISTS event_reading (
+ event_id BIGINT PRIMARY KEY, url VARCHAR(1500) NOT NULL, source VARCHAR(150) NOT NULL, title VARCHAR(1000) NOT NULL,
+ kind VARCHAR(20) NOT NULL, body MEDIUMTEXT NOT NULL,
+ FOREIGN KEY(event_id) REFERENCES incident(id)
+);
 CREATE TABLE IF NOT EXISTS revision (
  event_id BIGINT, number INT, snapshot JSON NOT NULL, note VARCHAR(500) NOT NULL, restored_from INT,
  created_at DATETIME DEFAULT CURRENT_TIMESTAMP, PRIMARY KEY(event_id,number), FOREIGN KEY(event_id) REFERENCES incident(id)

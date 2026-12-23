@@ -52,15 +52,25 @@ class Contributions {
                 """;
             args.addAll(List.of(term,term,term,term,term));
         }
-        return store.list(sql+(sort.equals("hot")?" order by comments desc,c.id desc":" order by c.id desc"),args,page,15);
+        String order;
+        if(term.isEmpty()) order=sort.equals("hot")?" order by comments desc,c.id desc":" order by c.id desc";
+        else {
+            // 让帖子自身标题或正文命中的结果优先，关联事件命中的结果随后展示。
+            sql += " order by "
+                + "(locate(lower(?),lower(concat(coalesce(c.title,''),' ',coalesce(c.body,''))))>0) desc,"
+                + (sort.equals("hot") ? "comments desc," : "") + "c.id desc";
+            args.add(term);
+            order="";
+        }
+        return store.list(sql+order,args,page,15);
     }
     @GetMapping("/feed/{id}")
     @Transactional(readOnly=true)
     Object thread(@PathVariable long id){
         var row=db.queryForMap(FIELDS+" where "+VISIBLE+" and c.id=? and c.kind in ('REPORT','POST')",id);
-        row.put("events",db.queryForList("select i.id,i.title from report_event r join incident i on i.id=r.event_id where r.report_id=? and i.status='PUBLISHED'",id));
+        row.put("events",db.queryForList("select i.id,coalesce(nullif(json_unquote(i.document->'$.titleZh'),''),i.title) title from report_event r join incident i on i.id=r.event_id where r.report_id=? and i.status='PUBLISHED'",id));
         if("POST".equals(row.get("kind")) && row.get("eventId")!=null)
-            row.put("event",db.queryForMap("select id,title,summary from incident where id=? and status='PUBLISHED'",row.get("eventId")));
+            row.put("event",db.queryForMap("select id,coalesce(nullif(json_unquote(document->'$.titleZh'),''),title) title,coalesce(nullif(json_unquote(document->'$.summaryZh'),''),summary) summary from incident where id=? and status='PUBLISHED'",row.get("eventId")));
         return row;
     }
     @PostMapping("/contributions")
