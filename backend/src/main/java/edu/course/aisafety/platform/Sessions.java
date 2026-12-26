@@ -53,6 +53,7 @@ class Sessions {
         return http.addFilterBefore(validateSession,AnonymousAuthenticationFilter.class)
             .authorizeHttpRequests(r->r.requestMatchers("/api/admin/**").hasRole("ADMIN")
                 .requestMatchers("/api/auth/**","/error").permitAll()
+                .requestMatchers(HttpMethod.POST,"/api/search-assistant").permitAll()
                 .requestMatchers(HttpMethod.GET,"/api/events/**","/api/tags","/api/health","/api/feed/**","/api/session","/api/statistics").permitAll()
                 .requestMatchers("/api/**").authenticated().anyRequest().permitAll())
             .exceptionHandling(e->e.authenticationEntryPoint((q,s,x)->s.setStatus(401))

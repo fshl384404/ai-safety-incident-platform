@@ -129,11 +129,12 @@ class PlatformIntegrationTest {
         var related=guest.read(detail+"/related");
         assertEquals(guest.read(detail).path("related"),related);
         assertTrue(related.size()>0 && related.size()<=6);
-        int prev=Integer.MAX_VALUE;
+        double prev=Double.POSITIVE_INFINITY;
         for(var item:related){
             assertNotEquals(id,item.path("id").asLong());
-            assertTrue(item.path("score").asInt()>0 && item.path("score").asInt()<=prev);
-            prev=item.path("score").asInt();
+            assertTrue(item.path("score").asDouble()>0 && item.path("score").asDouble()<=1.0);
+            assertTrue(item.path("score").asDouble()<=prev);
+            prev=item.path("score").asDouble();
         }
         var rid=user.request(post("/api/contributions"),Map.of("kind","REPORT","title","线索","body","正文"),200).path("id").asLong();
         admin.request(post("/api/admin/reports/"+rid),Map.of("reason","采纳","events",List.of(id)),200);

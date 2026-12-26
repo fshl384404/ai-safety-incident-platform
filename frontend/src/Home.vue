@@ -7,6 +7,7 @@ import Pages from './Pages.vue'
 const defaults={keyword:'',year:'',threatTagId:'',tagId:'',from:'',to:'',sort:'published'}
 const f=reactive({...defaults,...JSON.parse(sessionStorage.getItem('catalog')||'{}')})
 const page=ref(1),advanced=ref(false)
+const assistantData=ref(null),assistantQuery=ref(''),assistantError=ref(''),assistantBusy=ref(false)
 const threats=computed(()=>state.facets.items.filter(t=>t.kind==='威胁类型'))
 const activeFilters=computed(()=>[
  f.keyword&&{key:'keyword',label:`搜索：${f.keyword}`},
@@ -15,8 +16,20 @@ const activeFilters=computed(()=>[
  f.tagId&&{key:'tagId',label:state.facets.items.find(t=>t.id===Number(f.tagId))?.name||'标签'},
  f.from&&{key:'from',label:`发布自 ${f.from}`},f.to&&{key:'to',label:`发布至 ${f.to}`}
 ].filter(Boolean))
-watch(f,()=>{page.value=1;sessionStorage.setItem('catalog',JSON.stringify(f))},{flush:'sync'})
+watch(f,()=>{
+ page.value=1
+ sessionStorage.setItem('catalog',JSON.stringify(f))
+ if(f.keyword!==assistantQuery.value)assistantData.value=null
+},{flush:'sync'})
 const {data,pending,error,load}=results(()=> 'events?'+new URLSearchParams({...f,page:page.value,size:10}))
+async function runAssistant(){
+ const query=f.keyword.trim()
+ if(!query){assistantError.value='先描述你想找的事件';assistantData.value=null;return}
+ assistantQuery.value=query;assistantBusy.value=true;assistantError.value='';assistantData.value=null
+ try{assistantData.value=await api('search-assistant',{query})}
+ catch(e){assistantError.value=e.message}
+ finally{assistantBusy.value=false}
+}
 function reset(){Object.assign(f,defaults);page.value=1}
 function turn(n){page.value=n;document.querySelector('#catalog').scrollIntoView()}
 function highlight(value){
@@ -65,13 +78,35 @@ onBeforeUnmount(()=>alive=false)
 <Spotlight v-if="featured.length" :key="featured.map(e=>e.id).join(',')" :items="featured"/>
 <section id="catalog" class="wrap">
  <div class="filters catalog-head">
-  <h2>{{activeFilters.length?'筛选结果':f.sort==='published'?'最新通报':'事件通报'}} <small aria-live="polite">{{data.total}} 条</small></h2>
-  <input type="search" class="search" v-model.trim="f.keyword" aria-label="搜索事件" placeholder="搜索事件、产品或组织">
+  <h2>{{assistantData?'AI 搜索结果':activeFilters.length?'筛选结果':f.sort==='published'?'最新通报':'事件通报'}} <small v-if="!assistantData" aria-live="polite">{{data.total}} 条</small></h2>
+  <input type="search" class="search" v-model.trim="f.keyword" aria-label="搜索事件" placeholder="搜索事件，或描述你记得的线索" @keydown.enter.prevent="runAssistant">
+  <button class="assistant-search" type="button" :disabled="assistantBusy" @click="runAssistant">{{assistantBusy?'正在查找…':'AI 搜索助手'}}</button>
   <button class="refine" :aria-expanded="advanced" aria-controls="options" @click="advanced=!advanced">
    <svg width="17" height="17" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" fill="none" aria-hidden="true"><path d="M2 7h5m4 0h11M2 17h11m4 0h5"/><circle cx="9" cy="7" r="2"/><circle cx="15" cy="17" r="2"/></svg>筛选与排序
   </button>
   <a class="submit-report" href="#/reports/new">＋ 提交线索</a>
  </div>
+ <section v-if="assistantError" class="assistant-error" role="status">{{assistantError}}</section>
+ <section v-if="assistantData" class="assistant-results" aria-live="polite">
+  <header class="assistant-heading"><div><span class="eyebrow">AI 搜索助手</span><h3>关于“{{assistantQuery}}”</h3></div><button class="link" @click="assistantData=null">收起</button></header>
+  <p class="assistant-summary">{{assistantData.summary}}</p>
+  <p v-if="!assistantData.aiAvailable||!assistantData.summaryGenerated" class="assistant-note">{{assistantData.aiAvailable?'AI 摘要暂不可用，以下为数据库检索结果。':'本地模型暂未连接，以下为数据库关键词检索结果。'}}</p>
+  <div v-if="!assistantData.events.length" class="assistant-empty">没有找到匹配事件，可以换一个产品名称、年份或事件特征。</div>
+  <article v-for="event in assistantData.events" :key="event.id" class="assistant-event">
+   <div class="assistant-event-main">
+    <div class="row assistant-event-meta"><time>{{event.occurredOn||'发生时间未注明'}}</time><span>{{event.matchReason}}</span></div>
+    <h4><a :href="`#/events/${event.id}`">{{event.title}}</a></h4>
+    <p>{{event.summary}}</p>
+    <div class="row assistant-tags"><span v-for="tag in event.tags" :key="tag" class="pill">{{tag}}</span></div>
+   </div>
+   <div v-if="event.related?.length" class="assistant-related">
+    <small>相关内容</small>
+    <a v-for="item in event.related" :key="item.id" :href="`#/${item.kind==='POST'?'posts':'reports'}/${item.id}`">
+     {{item.kind==='POST'?'社区讨论':'用户线索'}} · {{item.title}}
+    </a>
+   </div>
+  </article>
+ </section>
  <div v-show="advanced" id="options" class="panel">
   <div class="filters">
    <select v-model="f.sort" aria-label="排序"><option value="published">最新发布</option><option value="occurred">最近发生</option><option value="updated">最近更新</option><option value="relevance">相关度</option></select>
@@ -85,8 +120,8 @@ onBeforeUnmount(()=>alive=false)
 
   <div class="row"><small>热门标签</small><button class="pill" v-for="t in state.facets.items.filter(t=>t.kind!=='威胁类型'&&t.total).slice(0,9)" :key="t.id" @click="f.tagId=t.id">{{t.name}}</button></div>
  </div>
-<div v-if="activeFilters.length" class="active-filters"><small>当前筛选</small><button v-for="filter in activeFilters" :key="filter.key" type="button" @click="f[filter.key]=''">{{filter.label}} ×</button><button type="button" class="clear-filters" @click="reset">清除全部</button></div>
-<Pages v-bind="{data,error,pending}" @retry="load" @page="turn">
+<div v-if="activeFilters.length&&!assistantData" class="active-filters"><small>当前筛选</small><button v-for="filter in activeFilters" :key="filter.key" type="button" @click="f[filter.key]=''">{{filter.label}} ×</button><button type="button" class="clear-filters" @click="reset">清除全部</button></div>
+<Pages v-if="!assistantData" v-bind="{data,error,pending}" @retry="load" @page="turn">
 <template #empty>没有符合条件的事件 <button @click="reset">清除筛选</button></template>
 <article class="event-row" v-for="e in data.items" :key="e.id">
 

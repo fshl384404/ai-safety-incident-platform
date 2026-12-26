@@ -15,6 +15,9 @@ services:
       REDIS_HOST: redis
       REDIS_PORT: 6379
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:-LocalDemo2026!}
+      AI_BASE_URL: ${AI_BASE_URL:-}
+      AI_MODEL: ${AI_MODEL:-}
+      AI_API_KEY: ${AI_API_KEY:-}
     healthcheck:
       test: ["CMD-SHELL", "bash -c 'exec 3<>/dev/tcp/127.0.0.1/8080 && printf \"GET /api/health HTTP/1.0\\r\\n\\r\\n\" >&3 && grep -q UP <&3'"]
       interval: 10s
