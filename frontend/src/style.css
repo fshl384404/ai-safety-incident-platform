@@ -31,6 +31,10 @@ nav a{display:flex;align-items:center;min-height:74px;border-bottom:3px solid tr
 nav a.active,nav a:hover{color:var(--blue);border-color:var(--blue)}
 .nickname{max-width:126px;text-overflow:ellipsis;overflow:hidden;white-space:nowrap}
 .user b{background:var(--blue);color:white;padding:1px 6px;border-radius:10px}
+.me-entry{display:inline-flex;align-items:center;gap:8px;padding:5px 13px 5px 5px;border:1px solid #dbe2ee;border-radius:999px;background:#fff;font-size:13.5px;font-weight:600;color:#243553;transition:border-color .2s,color .2s,box-shadow .2s}
+.me-entry:hover,.me-entry.active{border-color:#9eb3fa;color:#3158e8;box-shadow:0 4px 14px #3158e81a}
+.me-entry b{background:var(--blue);color:#fff;padding:1px 6px;border-radius:10px;font-size:11px;min-width:18px;text-align:center;font-variant-numeric:tabular-nums}
+.auth-hint{margin:0 0 2px;padding:9px 12px;border-radius:8px;background:#eef3ff;color:#274bc7;font-size:13px;line-height:1.6}
 h2{font-size:26px;letter-spacing:-.035em;line-height:1.45;margin:10px 0}
 h3{font-size:18px;line-height:1.55;margin:8px 0}
 h3 a{color:var(--ink)}h3 a:hover{color:var(--blue)}

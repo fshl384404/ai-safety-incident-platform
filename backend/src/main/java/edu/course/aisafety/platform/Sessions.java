@@ -16,6 +16,7 @@ import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.AnonymousAuthenticationFilter;
 import org.springframework.security.web.csrf.CsrfToken;
 import org.springframework.security.web.context.HttpSessionSecurityContextRepository;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
 import java.time.Duration;
@@ -31,6 +32,12 @@ class Sessions {
     static final BCryptPasswordEncoder bcrypt=new BCryptPasswordEncoder();
     record Identity(long id,int generation){}
     static long uid(){return ((Identity)SecurityContextHolder.getContext().getAuthentication().getPrincipal()).id();}
+    /** 当前登录用户编号；未登录（匿名访问）时返回 null，供公开接口判断身份。 */
+    static Long currentUid(){
+        var a=SecurityContextHolder.getContext().getAuthentication();
+        if(a!=null && a.getPrincipal() instanceof Identity who) return who.id();
+        return null;
+    }
     Sessions(AccountMapper users,Store store,StringRedisTemplate redis){this.users=users;this.store=store;this.redis=redis;}
 
     @Bean
@@ -70,7 +77,7 @@ class Sessions {
     }
     @GetMapping("/me")
     Object me(){
-        var m=store.db.queryForMap("select id,username,email,role,nickname from app_user where id=?",uid());
+        var m=store.db.queryForMap("select id,username,email,role,nickname,avatar from app_user where id=?",uid());
         m.put("tags",store.db.queryForList("select tag_id from subscription where user_id=?",Long.class,uid()));
         m.put("unread",store.count("select count(*) from notice n join incident i on i.id=n.event_id where i.status='PUBLISHED' and n.user_id=? and n.seen=0",uid()));
         return m;
@@ -107,13 +114,40 @@ class Sessions {
     @PostMapping("/auth/logout")
     void logout(HttpServletRequest req){req.getSession().invalidate();SecurityContextHolder.clearContext();}
 
+    private static final Set<String> AVATARS=Set.of("cobalt","cyan","violet","emerald","coral","amber","indigo","rose");
+
     @PatchMapping("/me")
     void edit(@RequestBody JsonNode data,HttpServletRequest request){
         if(!data.path("password").asText("").isEmpty()){
             check(bcrypt.matches(data.path("old").asText(),users.selectById(uid()).passwordHash),"原密码不正确");
             store.db.update("update app_user set password_hash=?,generation=generation+1 where id=?",bcrypt.encode(password(data)),uid());
             logout(request);
-        }else store.db.update("update app_user set nickname=? where id=?",text(data,"nickname",60,true),uid());
+            return;
+        }
+        String nickname=text(data,"nickname",60,true);
+        String avatar=data.hasNonNull("avatar")?data.path("avatar").asText():null;
+        if(avatar!=null && !avatar.isEmpty()) check(AVATARS.contains(avatar),"头像无效");
+        else avatar=null;
+        store.db.update("update app_user set nickname=?,avatar=? where id=?",nickname,avatar,uid());
+    }
+
+    /** 注销账户：停用并匿名化账号、清理个人数据、立即失效会话；公开内容保留并显示为「已注销用户」。 */
+    @DeleteMapping("/me")
+    @Transactional
+    void deactivate(HttpServletRequest request){
+        long who=uid();
+        var account=users.selectById(who);
+        check(!"ADMIN".equals(account.role),"管理员账号不可注销");
+        String tag="deleted_"+who;
+        store.db.update("""
+            update app_user set enabled=false,generation=generation+1,username=?,email=?,
+            nickname='已注销用户',avatar=null,password_hash=? where id=?
+            """,tag,tag+"@local.invalid",bcrypt.encode(UUID.randomUUID().toString()),who);
+        store.db.update("delete from notice where user_id=?",who);
+        store.db.update("delete from subscription where user_id=?",who);
+        store.db.update("delete from favorite where user_id=?",who);
+        store.db.update("delete from view_history where user_id=?",who);
+        logout(request);
     }
 }
 

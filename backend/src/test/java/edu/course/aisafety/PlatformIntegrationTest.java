@@ -67,7 +67,7 @@ class PlatformIntegrationTest {
         var v1=guest.read(detail);
         assertEquals(1,v1.get("revision").asInt());
         assertFalse(v1.has("rowVersion"));
-        var report=u.request(post("/api/contributions"),Map.of("kind","REPORT","title","线索","body","正文"),200);
+        var report=u.request(post("/api/contributions"),Map.of("kind","REPORT","title","报告","body","正文"),200);
         long rid=report.get("id").asLong();
         a.request(post("/api/admin/reports/"+rid),Map.of("reason","采纳","events",List.of(id)),200);
         assertEquals("已处理",guest.read("feed/"+rid).get("state").asText());
@@ -136,7 +136,7 @@ class PlatformIntegrationTest {
             assertTrue(item.path("score").asDouble()<=prev);
             prev=item.path("score").asDouble();
         }
-        var rid=user.request(post("/api/contributions"),Map.of("kind","REPORT","title","线索","body","正文"),200).path("id").asLong();
+        var rid=user.request(post("/api/contributions"),Map.of("kind","REPORT","title","报告","body","正文"),200).path("id").asLong();
         admin.request(post("/api/admin/reports/"+rid),Map.of("reason","采纳","events",List.of(id)),200);
         assertEquals(id,guest.read("feed/"+rid).at("/events/0/id").asLong());
         assertEquals("正文",guest.read(detail).at("/reports/0/excerpt").asText());
@@ -192,5 +192,59 @@ class PlatformIntegrationTest {
         assertEquals(1,b.get("items").size());
         assertTrue(a.at("/items/19/id").asLong()>b.at("/items/0/id").asLong());
         assertEquals(0,c.read(path+"&from=2026-02-01").get("total").asLong());
+    }
+
+    @Test void profileAvatarAndDeactivation()throws Exception{
+        Client guest=new Client(),u=new Client(),admin=new Client();
+        guest.csrf=guest.read("session").get("csrf").asText();
+        guest.request(get("/api/me"),null,401);
+        guest.request(delete("/api/me"),Map.of(),401);
+        u.login(false);
+        u.request(patch("/api/me"),Map.of("nickname","新昵称","avatar","coral"),200);
+        assertEquals("新昵称",u.read("session").at("/user/nickname").asText());
+        assertEquals("coral",u.read("session").at("/user/avatar").asText());
+        u.request(patch("/api/me"),Map.of("nickname","无效头像","avatar","not-exist"),400);
+        var post=u.request(post("/api/contributions"),Map.of("kind","POST","title","注销前帖子","body","保留内容"),200);
+        long pid=post.get("id").asLong();
+        assertEquals("新昵称",guest.read("feed/"+pid).get("nickname").asText());
+        assertEquals("coral",guest.read("feed/"+pid).get("avatar").asText());
+        u.request(delete("/api/me"),Map.of(),200);
+        u.request(get("/api/me"),null,401);
+        assertEquals("已注销用户",guest.read("feed/"+pid).get("nickname").asText());
+        assertTrue(guest.read("feed/"+pid).get("avatar").isNull());
+        admin.login(true);
+        admin.request(delete("/api/me"),Map.of(),400);
+        assertEquals("ADMIN",admin.read("me").get("role").asText());
+    }
+
+    @Test void permissionMatrixIsolation()throws Exception{
+        Client guest=new Client(),a=new Client(),b=new Client(),admin=new Client();
+        guest.csrf=guest.read("session").get("csrf").asText();
+        guest.request(get("/api/me"),null,401);
+        guest.request(get("/api/me/overview"),null,401);
+        guest.request(get("/api/me/favorites"),null,401);
+        guest.request(get("/api/notices"),null,401);
+        guest.request(get("/api/admin/manage/users"),null,401);
+        guest.request(post("/api/contributions"),Map.of("kind","POST","title","游客","body","正文"),401);
+        a.login(false);b.login(false);admin.login(true);
+        var post=a.request(post("/api/contributions"),Map.of("kind","POST","title","作者A的帖子","body","正文"),200);
+        long pid=post.get("id").asLong();
+        a.request(patch("/api/contributions/"+pid),Map.of("title","作者A改过","body","正文"),200);
+        assertEquals("作者A改过",guest.read("feed/"+pid).get("title").asText());
+        b.request(patch("/api/contributions/"+pid),Map.of("title","越权改他人","body","正文"),404);
+        assertEquals("作者A改过",guest.read("feed/"+pid).get("title").asText());
+        var report=a.request(post("/api/contributions"),Map.of("kind","REPORT","title","作者A的报告","body","正文"),200);
+        long rid=report.get("id").asLong();
+        b.request(patch("/api/contributions/"+rid),Map.of("title","越权改报告","body","正文"),404);
+        b.request(get("/api/admin/manage/users"),null,403);
+        b.request(post("/api/admin/reports/"+rid),Map.of("reason","越权处理","events",List.of()),403);
+        a.request(post("/api/admin/reports/"+rid),Map.of("reason","越权处理","events",List.of()),403);
+        long eid=db.queryForList("select id from incident where status='PUBLISHED' limit 1",Long.class).get(0);
+        a.request(put("/api/me/favorites/"+eid),Map.of("saved",true),200);
+        assertEquals(1,a.read("me/favorites").get("total").asInt());
+        assertEquals(0,b.read("me/favorites").get("total").asInt());
+        admin.request(get("/api/admin/manage/users"),null,200);
+        admin.request(post("/api/admin/reports/"+rid),Map.of("reason","核实采纳","events",List.of()),200);
+        assertEquals("已处理",guest.read("feed/"+rid).get("state").asText());
     }
 }

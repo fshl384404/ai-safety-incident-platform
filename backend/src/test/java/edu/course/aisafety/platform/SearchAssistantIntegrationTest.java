@@ -39,7 +39,7 @@ class SearchAssistantIntegrationTest {
         db.update("insert into contribution(author,kind,event_id,title,body,visibility) values(?,'POST',?,?,?,'HIDDEN')",
             author, eventId, "内部讨论", "不应出现在助手结果中的内容");
         long reportId = store.insert("insert into contribution(author,kind,title,body,visibility) values(?,'REPORT',?,?, 'VISIBLE')",
-            author, "导航助手用户线索", "公开来源指出导航路线存在错误");
+            author, "导航助手用户报告", "公开来源指出导航路线存在错误");
         db.update("insert into report_event(report_id,event_id) values(?,?)", reportId, eventId);
 
         var sessionResult = mvc.perform(get("/api/session")).andReturn();

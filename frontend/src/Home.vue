@@ -78,13 +78,13 @@ onBeforeUnmount(()=>alive=false)
 <Spotlight v-if="featured.length" :key="featured.map(e=>e.id).join(',')" :items="featured"/>
 <section id="catalog" class="wrap">
  <div class="filters catalog-head">
-  <h2>{{assistantData?'AI 搜索结果':activeFilters.length?'筛选结果':f.sort==='published'?'最新通报':'事件通报'}} <small v-if="!assistantData" aria-live="polite">{{data.total}} 条</small></h2>
-  <input type="search" class="search" v-model.trim="f.keyword" aria-label="搜索事件" placeholder="搜索事件，或描述你记得的线索" @keydown.enter.prevent="runAssistant">
+  <h2>{{assistantData?'AI 搜索结果':activeFilters.length?'筛选结果':f.sort==='published'?'最新事件':'事件'}} <small v-if="!assistantData" aria-live="polite">{{data.total}} 条</small></h2>
+  <input type="search" class="search" v-model.trim="f.keyword" aria-label="搜索事件" placeholder="搜索事件，或描述你记得的事件特征" @keydown.enter.prevent="runAssistant">
   <button class="assistant-search" type="button" :disabled="assistantBusy" @click="runAssistant">{{assistantBusy?'正在查找…':'AI 搜索助手'}}</button>
   <button class="refine" :aria-expanded="advanced" aria-controls="options" @click="advanced=!advanced">
    <svg width="17" height="17" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" fill="none" aria-hidden="true"><path d="M2 7h5m4 0h11M2 17h11m4 0h5"/><circle cx="9" cy="7" r="2"/><circle cx="15" cy="17" r="2"/></svg>筛选与排序
   </button>
-  <a class="submit-report" href="#/reports/new">＋ 提交线索</a>
+  <a class="submit-report" href="#/reports/new">＋ 提交报告</a>
  </div>
  <section v-if="assistantError" class="assistant-error" role="status">{{assistantError}}</section>
  <section v-if="assistantData" class="assistant-results" aria-live="polite">
@@ -102,7 +102,7 @@ onBeforeUnmount(()=>alive=false)
    <div v-if="event.related?.length" class="assistant-related">
     <small>相关内容</small>
     <a v-for="item in event.related" :key="item.id" :href="`#/${item.kind==='POST'?'posts':'reports'}/${item.id}`">
-     {{item.kind==='POST'?'社区讨论':'用户线索'}} · {{item.title}}
+     {{item.kind==='POST'?'社区讨论':'用户报告'}} · {{item.title}}
     </a>
    </div>
   </article>

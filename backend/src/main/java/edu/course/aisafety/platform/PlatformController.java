@@ -95,6 +95,8 @@ class PlatformController {
             if(detail.containsKey("reading")) break;
         }
         detail.put("reports",db.queryForList("select c.id,c.title,c.state,c.created_at createdAt,left(c.body,140) excerpt from report_event r join contribution c on c.id=r.report_id where r.event_id=? and c.kind='REPORT' and c.visibility='VISIBLE' order by c.id desc",id));
+        Long viewer=Sessions.currentUid();
+        detail.put("favorited",viewer!=null && store.count("select count(*) from favorite where user_id=? and event_id=?",viewer,id)>0);
         detail.put("posts",db.queryForList("select c.id,c.title from contribution c where c.event_id=? and c.kind='POST' and c.visibility='VISIBLE' order by c.id desc limit 6",id));
         detail.put("related",related(id));
         return detail;

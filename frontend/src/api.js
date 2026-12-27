@@ -1,12 +1,12 @@
 import { reactive,ref,watch,onUnmounted } from 'vue'
-export const state=reactive({user:null,csrf:'',facets:{items:[],years:[],total:0},toast:'',auth:false})
+export const state=reactive({user:null,csrf:'',facets:{items:[],years:[],total:0},toast:'',auth:false,authHint:'',afterLogin:null})
 export const path=ref(location.hash.slice(2)||'home')
 export const go=to=>{location.hash='/'+to}
 window.addEventListener('hashchange',()=>{path.value=location.hash.slice(2)||'home';window.scrollTo(0,0)})
 let timer
 export function msg(s){clearTimeout(timer);state.toast=s;timer=setTimeout(()=>state.toast='',4500)}
 export async function api(url,body,method=body===undefined?'GET':'POST'){
- const res=await fetch('/api/'+url,{method,headers:body===undefined?{}:{'Content-Type':'application/json','X-CSRF-TOKEN':state.csrf},body:JSON.stringify(body)})
+ const res=await fetch('/api/'+url,{method,headers:body===undefined?{}:{'Content-Type':'application/json','X-CSRF-TOKEN':state.csrf},body:body===undefined?undefined:JSON.stringify(body)})
  const data=await res.text()
  let result
  try{result=data?JSON.parse(data):null}catch{throw Error('服务不可用，请稍后重试')}
@@ -19,12 +19,20 @@ export async function api(url,body,method=body===undefined?'GET':'POST'){
 }
 export async function session(){const r=await api('session');state.user=r.user;state.csrf=r.csrf}
 export async function facets(){state.facets=await api('tags')}
-export function signed(){if(!state.user)state.auth=true;return !!state.user}
+/** 需要登录的操作入口：未登录时弹登录框并记录提示语与后续动作，登录成功后继续原操作。 */
+export function requireLogin(hint='',action=null){
+ if(state.user) return true
+ state.authHint=hint
+ state.afterLogin=typeof action==='function'?action:null
+ state.auth=true
+ return false
+}
+export function signed(){return requireLogin()}
 export const date=(v,p='日')=>!v?'':(p==='估计'?'约 ':'')+v.slice(0,p==='年'?4:p==='月'?7:10)
 export const time=v=>v?.slice(0,16).replace('T',' ')
 export const kinds=()=>[...new Set(state.facets.items.map(t=>t.kind))]
 export async function follow(t){
- if(!signed())return
+ if(!requireLogin('登录后即可订阅标签',()=>follow(t)))return
  const follow=!state.user.tags.includes(t.id)
  await api('subscriptions/'+t.id,{follow},'PUT')
  await session()
@@ -34,9 +42,11 @@ export function results(url){
  const data=ref({items:[],total:0,pages:1,page:1}),error=ref(''),pending=ref(false)
  let seq=0
  async function load(){
+  const target=url()
+  if(!target){pending.value=false;return}
   const id=++seq
   pending.value=true;error.value=''
-  try{const r=await api(url());if(seq===id)data.value=r}
+  try{const r=await api(target);if(seq===id)data.value=r}
   catch(e){if(seq===id)error.value=e.message}
   finally{if(seq===id)pending.value=false}
  }

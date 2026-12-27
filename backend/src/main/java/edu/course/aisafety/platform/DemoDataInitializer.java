@@ -20,6 +20,7 @@ class DemoDataInitializer implements CommandLineRunner {
     }
 
     @Override @Transactional public void run(String... args)throws Exception {
+        ensureColumns();
         ensureAdmin();
         events.importMissingEvents();
         events.importReadings();
@@ -29,6 +30,16 @@ class DemoDataInitializer implements CommandLineRunner {
             community.seed();
         }
         events.applyTranslations();
+    }
+
+    /** 兼容旧库：补头像列、删除已废弃的帖子分类列与历史标签值（标签仅属于事件）。 */
+    private void ensureColumns(){
+        long avatar=store.count("select count(*) from information_schema.columns where table_schema=database() and table_name='app_user' and column_name='avatar'");
+        if(avatar==0) store.db.execute("alter table app_user add column avatar varchar(20) null");
+        long cat=store.count("select count(*) from information_schema.columns where table_schema=database() and table_name='contribution' and column_name='category'");
+        if(cat>0) store.db.execute("alter table contribution drop column category");
+        long legacy=store.count("select count(*) from information_schema.columns where table_schema=database() and table_name='contribution' and column_name='labels'");
+        if(legacy>0) store.db.execute("update contribution set labels=null where labels is not null");
     }
 
     private void ensureAdmin(){

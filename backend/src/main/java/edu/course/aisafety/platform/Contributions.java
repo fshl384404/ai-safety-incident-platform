@@ -7,6 +7,7 @@ import org.springframework.web.bind.annotation.*;
 import java.util.*;
 import static edu.course.aisafety.platform.Store.*;
 import static edu.course.aisafety.platform.Sessions.uid;
+import static edu.course.aisafety.platform.Sessions.currentUid;
 
 @RestController
 @RequestMapping("/api")
@@ -15,7 +16,7 @@ class Contributions {
     private final JdbcTemplate db;
     Contributions(Store store){this.store=store;db=store.db;}
     private static final String FIELDS="""
-        select c.id,c.author,u.nickname,c.kind,c.title,c.body,c.url,c.labels,c.state,c.answer,c.visibility,
+        select c.id,c.author,u.nickname,u.avatar,c.kind,c.title,c.body,c.url,c.state,c.answer,c.visibility,
         c.created_at createdAt,case when c.kind='POST' then
           (select i.id from incident i where i.id=c.event_id and i.status='PUBLISHED')
           when c.kind='COMMENT' then c.event_id end eventId,c.post_id postId,
@@ -29,7 +30,9 @@ class Contributions {
     @GetMapping("/feed")
     Object feed(@RequestParam String kind,@RequestParam(defaultValue="0") long parent,
                 @RequestParam(defaultValue="") String sort,@RequestParam(defaultValue="1") int page,
-                @RequestParam(defaultValue="") String state,@RequestParam(defaultValue="") String keyword){
+                @RequestParam(defaultValue="") String state,@RequestParam(defaultValue="") String keyword,
+                @RequestParam(defaultValue="15") int size,
+                @RequestParam(defaultValue="false") boolean mine){
         String sql=FIELDS+" where "+VISIBLE+" and c.kind=?";
         var args=new ArrayList<Object>();
         args.add(kind);
@@ -39,18 +42,22 @@ class Contributions {
             args.add(Math.abs(parent));
         }
         if(kind.equals("REPORT") && !state.isEmpty()){sql+=" and c.state=?";args.add(state);}
+        if(mine){
+            Long who=currentUid();
+            if(who==null) return store.list(sql+" and 1=0",args,page,size);
+            sql+=" and c.author=?";args.add(who);
+        }
         String term=keyword.strip();
         if(!term.isEmpty()){
             sql+="""
                 and (locate(lower(?),lower(coalesce(c.title,'')))>0
                   or locate(lower(?),lower(coalesce(c.body,'')))>0
-                  or locate(lower(?),lower(coalesce(c.labels,'')))>0
                   or locate(lower(?),lower(coalesce(c.url,'')))>0
                   or exists(select 1 from incident i where i.status='PUBLISHED'
                     and (i.id=c.event_id or exists(select 1 from report_event re where re.report_id=c.id and re.event_id=i.id))
                     and locate(lower(?),lower(i.title))>0))
                 """;
-            args.addAll(List.of(term,term,term,term,term));
+            args.addAll(List.of(term,term,term,term));
         }
         String order;
         if(term.isEmpty()) order=sort.equals("hot")?" order by comments desc,c.id desc":" order by c.id desc";
@@ -62,7 +69,7 @@ class Contributions {
             args.add(term);
             order="";
         }
-        return store.list(sql+order,args,page,15);
+        return store.list(sql+order,args,page,size);
     }
     @GetMapping("/feed/{id}")
     @Transactional(readOnly=true)
@@ -89,9 +96,9 @@ class Contributions {
                 post=-parent;
                 db.queryForObject("select id from contribution where id=? and kind='POST' and visibility='VISIBLE' for share",Long.class,post);
             }
-        }else if(kind.equals("POST")) event=linkedEvent(d);
-        long id=store.insert("insert into contribution(author,kind,event_id,post_id,title,body,url,labels) values(?,?,?,?,?,?,?,?)",
-            uid(),kind,event,post,text(d,"title",250,!comment),text(d,"body",comment?3000:10000,true),url(d,false),text(d,"labels",250,false));
+        }else if(kind.equals("POST")){ event=linkedEvent(d); }
+        long id=store.insert("insert into contribution(author,kind,event_id,post_id,title,body,url) values(?,?,?,?,?,?,?)",
+            uid(),kind,event,post,text(d,"title",250,!comment),text(d,"body",comment?3000:10000,true),url(d,false));
         return Map.of("id",id);
     }
     private Long linkedEvent(JsonNode data){
@@ -109,8 +116,8 @@ class Contributions {
         else {
             if(kind.equals("POST") && data.has("eventId"))
                 db.update("update contribution set event_id=? where id=?",linkedEvent(data),id);
-            db.update("update contribution set title=?,body=?,labels=? where id=?",text(data,"title",250,kind.equals("POST")),
-            text(data,"body",kind.equals("POST")?10000:3000,true),text(data,"labels",250,false),id);
+            db.update("update contribution set title=?,body=? where id=?",text(data,"title",250,kind.equals("POST")),
+            text(data,"body",kind.equals("POST")?10000:3000,true),id);
         }
     }
     @PostMapping("/contributions/{id}/flag")
@@ -130,7 +137,7 @@ class Contributions {
             db.update("insert into report_event values(?,?)",id,event);
         }
         db.update("update contribution set state='已处理',answer=? where id=?",reason,id);
-        store.audit(uid(),"处理线索",id,reason);
+        store.audit(uid(),"处理报告",id,reason);
     }
 
     @GetMapping("/admin/manage/{area}")

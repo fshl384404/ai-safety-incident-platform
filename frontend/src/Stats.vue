@@ -69,7 +69,7 @@ onBeforeUnmount(()=>{window.removeEventListener('resize',resize);dispose()})
 </script>
 <template>
 <section class="stats-page">
- <PageBanner title="事件统计" kind="stats"><a href="#/home">返回事件通报 →</a></PageBanner>
+ <PageBanner title="统计" kind="stats"><a href="#/home">返回事件 →</a></PageBanner>
  <div v-if="error" class="empty">{{error}} <button @click="load">重试</button></div>
  <div v-else-if="!data" class="empty">正在加载统计…</div>
  <template v-else>
