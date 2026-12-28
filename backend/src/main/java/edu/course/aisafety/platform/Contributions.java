@@ -32,10 +32,12 @@ class Contributions {
                 @RequestParam(defaultValue="") String sort,@RequestParam(defaultValue="1") int page,
                 @RequestParam(defaultValue="") String state,@RequestParam(defaultValue="") String keyword,
                 @RequestParam(defaultValue="15") int size,
-                @RequestParam(defaultValue="false") boolean mine){
+                @RequestParam(defaultValue="false") boolean mine,
+                @RequestParam(defaultValue="false") boolean today){
         String sql=FIELDS+" where "+VISIBLE+" and c.kind=?";
         var args=new ArrayList<Object>();
         args.add(kind);
+        if(today) sql+=" and c.created_at>=curdate()";
         if(kind.equals("COMMENT")){
             check(parent!=0,"请指定评论对象");
             sql+=parent>0?" and c.event_id=?":" and c.post_id=?";

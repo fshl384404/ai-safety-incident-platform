@@ -31,7 +31,7 @@ const curves=computed(()=>Array.from({length:50},(_,i)=>{
 </template>
 <style scoped>
 .section-cover{position:relative;isolation:isolate;overflow:hidden;border-radius:21px;padding:25px 36px;margin:0 0 24px;min-height:156px;display:flex;flex-direction:column;align-items:start;justify-content:center;gap:13px;background:linear-gradient(105deg,#f6f9ff,#e9f1ff 62%,#d3e4ff);color:#284fff}
-.posts{color:#8252ff}.reports{color:#008dce}.topics{color:#307fff}.stats{color:#284fff}
+.posts{color:#8252ff}.reports{color:#2445c4}.topics{color:#307fff}.stats{color:#284fff}
 svg{position:absolute;right:0;top:0;width:55%;height:100%;mask-image:linear-gradient(90deg,transparent,#000 18%);z-index:-1;transition:transform 1s var(--ease)}
 .section-cover h1{margin:0;font-size:34px;letter-spacing:-1.3px;color:var(--ink);line-height:1.23}
 h1 small{font-size:14px;margin-left:6px;font-weight:550;color:#6d7f9c;letter-spacing:0}

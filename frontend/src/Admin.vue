@@ -35,7 +35,7 @@ async function submit(){
 }
 </script>
 <template>
-<section class="admin-view"><div class="row apart"><h1>管理后台</h1><a href="#/home">返回首页 ↗</a></div>
+<section class="admin-view"><div class="row apart"><h1>管理后台</h1><a href="/home">返回首页 ↗</a></div>
 <div class="stats"><button v-for="[key,name,target] in statCards" :key="key" class="admin-stat" @click="tab=target;page=1;status=key==='drafts'?'DRAFT':'';q=''" :class="{chosen:tab===target&&(key!=='drafts'||status==='DRAFT')}"><b>{{stats[key]??0}}</b><small>{{name}}</small><span aria-hidden="true">↗</span></button></div>
 <div class="admin-tabs"><div class="admin-tab-group"><small>内容工作区</small><button v-for="key in primaryTabs" :key="key" :class="{chosen:tab===key}" @click="tab=key;q='';status=''">{{tabs[key]}}</button></div><div class="admin-tab-group"><small>平台管理</small><button v-for="key in secondaryTabs" :key="key" :class="{chosen:tab===key}" @click="tab=key;q='';status=''">{{tabs[key]}}</button></div></div>
 <div class="row admin-tools">
@@ -52,7 +52,7 @@ async function submit(){
 <div class="row"><button class="primary">确认保存</button><button type="button" @click="edit=null">取消</button></div></form>
 <Pages v-bind="{data,error,pending}" @retry="load" @page="page=$event">
 <article v-for="r in data.items" :key="r.id" class="admin-row" :class="{record:tab==='events'}">
-<template v-if="tab==='events'"><small>#{{r.id}} · {{statuses[r.status]}} · v{{r.revision}}</small><h3><a :href="'#/admin/'+r.id">{{r.title}}</a></h3><a v-if="r.status==='PUBLISHED'" :href="'#/events/'+r.id">查看公开页 ↗</a></template>
+<template v-if="tab==='events'"><small>#{{r.id}} · {{statuses[r.status]}} · v{{r.revision}}</small><h3><a :href="'/admin/'+r.id">{{r.title}}</a></h3><a v-if="r.status==='PUBLISHED'" :href="'/events/'+r.id">查看公开页 ↗</a></template>
 <template v-else-if="['reports','content'].includes(tab)"><small>#{{r.id}} · {{r.kind==='REPORT'?r.state:r.kind==='POST'?'帖子':'评论'}} · {{states[r.visibility]}} · {{r.nickname}} · {{time(r.createdAt)}}</small>
 <h3>{{r.title}}</h3><p class="prose">{{r.body}}</p><p v-if="r.answer">{{r.answer}}</p>
 <template v-if="r.visibility!=='DELETED'"><button v-if="tab==='reports'&&r.visibility==='VISIBLE'" @click="resolve(r);$el.scrollIntoView()">处理报告</button><button @click="moderate('content',r.id,{visibility:r.visibility==='VISIBLE'?'HIDDEN':'VISIBLE'})">{{r.visibility==='VISIBLE'?'隐藏':'恢复'}}</button><button @click="moderate('content',r.id,{visibility:'DELETED'})">删除</button></template></template>

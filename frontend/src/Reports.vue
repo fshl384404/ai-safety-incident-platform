@@ -48,7 +48,7 @@ async function submit(){
 <template>
 <!-- 列表：紧凑台账 -->
 <section v-if="!id" class="report-page">
- <PageBanner title="报告" kind="reports"><template #count>{{counts.all}} 份</template><a class="button primary" href="#/reports/new">＋ 提交报告</a></PageBanner>
+ <PageBanner title="报告" kind="reports"><template #count>{{counts.all}} 份</template><a class="button primary" href="/reports/new">＋ 提交报告</a></PageBanner>
  <div class="rtools">
   <div class="seg" role="tablist" aria-label="报告状态">
    <button type="button" :class="{on:filter===''}" @click="filter=''">全部 <b>{{counts.all}}</b></button>
@@ -64,14 +64,14 @@ async function submit(){
    <div class="lrow" role="listitem" v-for="(r,i) in data.items" :key="r.id" :style="{'--i':i}">
     <span class="lid">#{{String(r.id).padStart(3,'0')}}</span>
     <div class="lmain">
-     <h2><a :href="'#/reports/'+r.id">{{r.title}}</a></h2>
-     <p class="sub" :class="{reply:r.state==='已处理'&&r.answer}"><b v-if="r.state==='已处理'&&r.answer">编辑回复 · </b>{{(r.state==='已处理'&&r.answer)?r.answer:r.body}}</p>
+     <h2><a :href="'/reports/'+r.id">{{r.title}}</a></h2>
+     <p class="sub" :class="{reply:r.state==='已处理'&&r.answer}"><b v-if="r.state==='已处理'&&r.answer">管理员回复 · </b>{{(r.state==='已处理'&&r.answer)?r.answer:r.body}}</p>
     </div>
     <span class="lsrc"><a v-if="r.url" :href="r.url" target="_blank" rel="noreferrer">{{host(r.url)}} ↗</a><span v-else class="none">—</span></span>
     <span class="lwho"><Avatar :nickname="r.nickname" :avatar="r.avatar" :id="r.author" size="xs"/><span>{{r.nickname}}</span></span>
     <span class="ltime">{{time(r.createdAt)}}</span>
     <span><span class="stamp" :class="r.state==='已处理'?'done':'pending'">{{r.state}}</span></span>
-    <a class="go" :href="'#/reports/'+r.id" :aria-label="'查看报告：'+r.title">→</a>
+    <a class="go" :href="'/reports/'+r.id" :aria-label="'查看报告：'+r.title">→</a>
    </div>
   </div>
  </Pages>
@@ -79,12 +79,12 @@ async function submit(){
 
 <!-- 提交报告 -->
 <section v-else-if="id==='new'" class="narrow report-form">
- <a class="back" href="#/reports">← 返回报告列表</a>
+ <a class="back" href="/reports">← 返回报告列表</a>
  <h1>提交报告</h1>
- <p class="hint">报告将公开展示，由编辑核实后回复处理说明并关联到正式事件。请勿包含个人隐私。</p>
+ <p class="hint">报告将公开展示，由管理员核实后回复处理说明并关联到正式事件。请勿包含个人隐私。</p>
  <form @submit.prevent="submit">
   <label>标题<input v-model="form.title" required maxlength="250" placeholder="一句话说明这份报告指向什么"></label>
-  <label>正文<textarea v-model="form.body" required maxlength="10000" rows="8" placeholder="描述你看到的情况、来源链接，以及需要编辑核实的地方"></textarea></label>
+  <label>正文<textarea v-model="form.body" required maxlength="10000" rows="8" placeholder="描述你看到的情况、来源链接，以及需要管理员核实的地方"></textarea></label>
   <label>来源链接（可选）<input type="url" v-model="form.url" placeholder="https://"></label>
   <div class="row"><button class="primary" :disabled="saving">{{saving?'提交中…':'提交报告'}}</button></div>
  </form>
@@ -92,7 +92,7 @@ async function submit(){
 
 <!-- 报告详情 -->
 <section v-else class="narrow report-detail">
- <a class="back" href="#/reports">← 返回报告列表</a>
+ <a class="back" href="/reports">← 返回报告列表</a>
  <p v-if="detailError" class="empty">{{detailError}}</p>
  <div v-else-if="!item" class="empty">加载中…</div>
  <article v-else class="letter">
@@ -104,23 +104,18 @@ async function submit(){
     <Avatar :nickname="item.nickname" :avatar="item.avatar" :id="item.author" size="xs"/>
     <b>{{item.nickname}}</b><span>·</span><span>{{time(item.createdAt)}}</span><span>·</span><span>公开报告</span>
    </div>
-   <div class="progress">
-    <span class="node" :class="{wait:item.state!=='已处理'}"><i>✓</i>读者提交</span><span class="line"></span>
-    <span class="node" :class="item.state==='已处理'?'':'wait'"><i>{{item.state==='已处理'?'✓':'·'}}</i>编辑核实</span><span class="line"></span>
-    <span class="node" :class="item.state==='已处理'?'':'wait'"><i>{{item.state==='已处理'?'✓':'·'}}</i>{{item.events?.length?'回复并关联事件':'编辑回复'}}</span>
-   </div>
    <h2 class="body-label">报告正文</h2>
    <p class="prose body">{{item.body}}</p>
    <a v-if="item.url" class="src" :href="item.url" target="_blank" rel="noreferrer">来源 · {{host(item.url)}} ↗</a>
    <div v-if="item.answer" class="reply">
-    <span class="reply-label"><b>✓</b>编辑回复 · {{item.events?.length?'已核实并关联事件':'已核实'}}</span>
+    <span class="reply-label"><b>✓</b>管理员回复 · {{item.events?.length?'已核实并关联事件':'已核实'}}</span>
     <p>{{item.answer}}</p>
    </div>
-   <div v-else class="waiting"><i></i>编辑尚未回复 · 等待核实</div>
-   <div v-if="item.events?.length" class="evs"><a v-for="e in item.events" :key="e.id" :href="'#/events/'+e.id"><span>关联事件 · {{e.title}}</span><small>#/events/{{e.id}} →</small></a></div>
+   <div v-else class="waiting"><i></i>管理员尚未回复 · 等待核实</div>
+   <div v-if="item.events?.length" class="evs"><a v-for="e in item.events" :key="e.id" :href="'/events/'+e.id"><span>关联事件 · {{e.title}}</span><small>查看事件 →</small></a></div>
    <div class="actions">
     <button type="button" class="rbtn" @click="flag">举报这份报告</button>
-    <a v-if="state.user?.role==='ADMIN'" class="rbtn admin" href="#/admin/reports">处理报告 →</a>
+    <a v-if="state.user?.role==='ADMIN'" class="rbtn admin" href="/admin/reports">处理报告 →</a>
    </div>
   </div>
  </article>
@@ -160,8 +155,8 @@ async function submit(){
 .lwho span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .ltime{font-size:12.5px;color:#7b8aa3;font-variant-numeric:tabular-nums;white-space:nowrap}
 .stamp{display:inline-flex;align-items:center;justify-content:center;padding:2px 8px;border-radius:4px;font-size:11.5px;font-weight:650;letter-spacing:.03em;white-space:nowrap}
-.stamp.pending{color:#a05a09;background:#fff4e2;border:1px solid #f2cf96}
-.stamp.done{color:#0e7a52;background:#e9f8f1;border:1px solid #a9dfc7}
+.stamp.pending{color:#5b6c86;background:#f1f5fb;border:1px solid #d8e2f0}
+.stamp.done{color:#2445c4;background:#eaf0ff;border:1px solid #c8d8ff}
 .go{display:inline-flex;align-items:center;justify-content:center;font-size:14px;font-weight:650;color:#3158e8;transition:transform .2s,color .2s}
 
 .back{display:inline-flex;align-items:center;gap:7px;padding:8px 16px;border:1px solid #cfddfa;border-radius:999px;background:#eef3ff;color:#2445c4;font-size:13.5px;font-weight:650;margin-bottom:18px;box-shadow:0 2px 8px #3158e814;transition:background .2s,transform .2s}
@@ -169,8 +164,8 @@ async function submit(){
 .report-form h1{font-size:32px;letter-spacing:-.03em;margin:0 0 8px}
 .report-form .hint{font-size:13.5px;color:#5b6c86;margin:0}
 .letter{background:#fff;border:1px solid #e1e8f2;border-radius:16px;box-shadow:0 4px 20px #17254008;overflow:hidden}
-.band{height:5px;background:linear-gradient(90deg,#098681,#43c39c)}
-.band.pending{background:linear-gradient(90deg,#d98a24,#f0bc70)}
+.band{height:5px;background:linear-gradient(90deg,#2445c4,#4f7bff)}
+.band.pending{background:linear-gradient(90deg,#93a9d4,#c5d6f2)}
 .pad{padding:28px 36px 24px}
 .letter-top{display:flex;align-items:center;gap:12px;margin-bottom:14px}
 .no{font-size:12.5px;font-weight:700;letter-spacing:.06em;color:#93a1b6;font-variant-numeric:tabular-nums}
@@ -179,22 +174,16 @@ async function submit(){
 .letter h1{font-size:28px;line-height:1.32;letter-spacing:-.02em;font-weight:700;margin:0 0 16px}
 .who{display:flex;align-items:center;gap:9px;flex-wrap:wrap;font-size:13px;color:#60708a;padding-bottom:18px;border-bottom:1px solid #edf1f7}
 .who b{color:#172540}
-.progress{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:14px 0;border-bottom:1px solid #edf1f7;font-size:12.5px;color:#8a99b1}
-.progress .node{display:inline-flex;align-items:center;gap:6px;color:#087a53;font-weight:650}
-.progress .node i{width:17px;height:17px;border-radius:50%;background:#0e9a68;color:#fff;display:inline-grid;place-items:center;font-size:10px;font-style:normal}
-.progress .node.wait{color:#8a99b1}
-.progress .node.wait i{background:#eef2f8;color:#93a1b6}
-.progress .line{width:24px;height:1px;background:#cfe2d9}
 .body-label{font-size:12.5px;letter-spacing:.08em;color:#93a1b6;font-weight:650;margin:22px 0 0}
 .letter .body{font-size:15.5px;line-height:1.9;color:#344564;margin:10px 0 0}
 .letter .src{display:inline-flex;align-items:center;gap:8px;margin-top:14px;padding:8px 14px;border:1px solid #dfe5ef;border-radius:9px;font-size:13.5px;background:#fafcff;color:#3158e8;font-weight:600}
 .letter .src:hover{background:#eef3ff}
-.reply{margin-top:26px;padding:22px 24px;border-radius:13px;background:linear-gradient(135deg,#eef8f4,#f6fcfa);border:1px solid #cdeadd}
-.reply-label{display:inline-flex;align-items:center;gap:7px;font-size:12.5px;font-weight:700;color:#087a53;margin-bottom:9px}
-.reply-label b{width:18px;height:18px;border-radius:50%;background:#0e9a68;color:#fff;display:inline-grid;place-items:center;font-size:11px}
-.reply p{margin:0;font-size:14.5px;line-height:1.8;color:#274d41}
+.reply{margin-top:26px;padding:22px 24px;border-radius:13px;background:linear-gradient(135deg,#eef3ff,#f7faff);border:1px solid #d2e0ff}
+.reply-label{display:inline-flex;align-items:center;gap:7px;font-size:12.5px;font-weight:700;color:#2445c4;margin-bottom:9px}
+.reply-label b{width:18px;height:18px;border-radius:50%;background:#3158e8;color:#fff;display:inline-grid;place-items:center;font-size:11px}
+.reply p{margin:0;font-size:14.5px;line-height:1.8;color:#273f6e}
 .waiting{display:flex;align-items:center;gap:8px;margin-top:18px;padding:10px 14px;border-radius:10px;border:1px dashed #d6deeb;font-size:13px;color:#8a99b1}
-.waiting i{width:6px;height:6px;border-radius:50%;background:#e8a33d}
+.waiting i{width:6px;height:6px;border-radius:50%;background:#93a9d4}
 .evs{display:grid;gap:8px;margin-top:14px}
 .evs a{display:flex;align-items:center;gap:10px;padding:11px 14px;border:1px solid #dce7fb;border-radius:10px;background:#f5f8ff;color:#2445c4;font-size:13.5px;font-weight:600}
 .evs a span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}

@@ -102,7 +102,7 @@ async function flag(c){
 }
 onMounted(()=>{
  if(comment)return
- api('feed?kind=POST&sort=hot&size=1').then(r=>hotPost.value=r.items?.[0]||null).catch(()=>{})
+ api('feed?kind=POST&sort=hot&today=true&size=1').then(r=>hotPost.value=r.items?.[0]||null).catch(()=>{})
  if(document.fonts?.ready)document.fonts.ready.then(scheduleLayout)
  window.addEventListener('resize',scheduleLayout)
 })
@@ -130,7 +130,7 @@ onBeforeUnmount(()=>{window.removeEventListener('resize',scheduleLayout);cancelA
 
 <!-- 发起讨论 -->
 <section v-else-if="id==='new'" class="narrow post-form">
- <a class="back" href="#/posts">← 返回社区</a>
+ <a class="back" href="/posts">← 返回社区</a>
  <h1>发起讨论</h1>
  <p class="hint">帖子可以关联一条已有事件，帮助读者从讨论回到通报记录。</p>
  <form @submit.prevent="send">
@@ -143,7 +143,7 @@ onBeforeUnmount(()=>{window.removeEventListener('resize',scheduleLayout);cancelA
 
 <!-- 帖子详情 -->
 <section v-else-if="id" class="narrow post-detail">
- <a class="back" href="#/posts">← 返回社区</a>
+ <a class="back" href="/posts">← 返回社区</a>
  <p v-if="error" class="empty">{{error}}</p>
  <div v-else-if="!data.id" class="empty">加载中…</div>
  <article v-else class="entry story-item">
@@ -151,7 +151,7 @@ onBeforeUnmount(()=>{window.removeEventListener('resize',scheduleLayout);cancelA
   <h1 class="story-title">{{data.title}}</h1>
   <div class="row author story-byline"><Avatar :nickname="data.nickname" :avatar="data.avatar" :id="data.author"/><b>{{data.nickname}}</b><small>{{time(data.createdAt)}}</small><span class="reply-count">{{data.comments}} 条评论</span></div>
   <p class="prose">{{data.body}}</p>
-  <a v-if="data.event" class="linked-event" :href="'#/events/'+data.event.id"><span>关联事件 · {{data.event.title}}</span><small>#/events/{{data.event.id}} →</small></a>
+  <a v-if="data.event" class="linked-event" :href="'/events/'+data.event.id"><span>关联事件 · {{data.event.title}}</span><small>查看事件 →</small></a>
   <div class="row actions">
    <template v-if="data.author===state.user?.id"><button @click="startEdit(data)">编辑</button><button @click="remove(data)">删除</button></template>
    <button @click="flag(data)">举报</button>
@@ -168,7 +168,7 @@ onBeforeUnmount(()=>{window.removeEventListener('resize',scheduleLayout);cancelA
 
 <!-- 社区列表：3 列瀑布流 -->
 <section v-else class="community-page">
- <PageBanner title="社区" kind="posts"><template #count>{{totalPosts}} 个话题</template><a class="button primary" href="#/posts/new">＋ 发起讨论</a></PageBanner>
+ <PageBanner title="社区" kind="posts"><template #count>{{totalPosts}} 个话题</template><a class="button primary" href="/posts/new">＋ 发起讨论</a></PageBanner>
  <div class="ctools">
   <input class="csearch" type="search" v-model.trim="keyword" aria-label="搜索帖子" placeholder="搜索帖子标题、正文或关联事件">
  </div>
@@ -178,23 +178,22 @@ onBeforeUnmount(()=>{window.removeEventListener('resize',scheduleLayout);cancelA
    <button type="button" :class="{on:sort==='hot'}" @click="setSort('hot')">评论最多</button>
    <button type="button" :class="{on:sort==='mine'}" @click="setSort('mine')">我参与的</button>
   </div>
-  <span class="count">共 {{data.total}} 个话题 · 每页 15 条 · 第 {{data.page}} / {{data.pages}} 页</span>
  </div>
  <Pages v-bind="{data,error,pending}" @page="turn" @retry="load">
   <template #empty>{{keyword?'没有找到包含“'+keyword+'”的帖子。':'还没有帖子，来发起第一个话题吧。'}}</template>
   <section class="masonry" ref="grid" aria-label="帖子瀑布流">
-   <a v-if="showHot" class="tile hot" :href="'#/posts/'+hotPost.id">
+   <a v-if="showHot" class="tile hot" :href="'/posts/'+hotPost.id">
     <span class="spot-flag"><i></i>今日热议</span>
     <h2>{{hotPost.title}}</h2>
     <p class="excerpt">{{hotPost.body}}</p>
     <div class="spot-meta"><span class="spot-author">{{hotPost.nickname}}</span><span class="dot"></span><span>{{hotPost.comments}} 条评论</span><span class="spot-go">加入讨论 →</span></div>
    </a>
    <article class="tile" v-for="(p,i) in tiles" :key="p.id" :style="{'--i':i}">
-    <a class="cover" :href="'#/posts/'+p.id" tabindex="-1" aria-hidden="true"><PostCover :id="p.id"/></a>
+    <a class="cover" :href="'/posts/'+p.id" tabindex="-1" aria-hidden="true"><PostCover :id="p.id"/></a>
     <div class="t-body">
-     <h3><a :href="'#/posts/'+p.id">{{p.title}}</a></h3>
+     <h3><a :href="'/posts/'+p.id">{{p.title}}</a></h3>
      <p class="excerpt">{{p.body}}</p>
-     <a v-if="p.eventId" class="ev-chip" :href="'#/events/'+p.eventId">关联事件 ↗</a>
+     <a v-if="p.eventId" class="ev-chip" :href="'/events/'+p.eventId">关联事件 ↗</a>
      <div class="t-meta"><Avatar :nickname="p.nickname" :avatar="p.avatar" :id="p.author" size="sm"/><span class="uname">{{p.nickname}}</span><span class="replies"><b>{{p.comments}}</b> 回复</span></div>
     </div>
    </article>
@@ -230,7 +229,6 @@ onBeforeUnmount(()=>{window.removeEventListener('resize',scheduleLayout);cancelA
 .seg button{padding:6px 13px;border:0;border-radius:7px;background:transparent;font-size:13px;color:#5b6c86;font-weight:500}
 .seg button:hover{color:#172540;background:transparent}
 .seg button.on{background:#fff;color:#172540;font-weight:650;box-shadow:0 1px 3px #1725401a}
-.csub .count{font-size:12.5px;color:#93a1b6}
 
 /* 3 列瀑布流：卡片更大 */
 .masonry{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));grid-auto-rows:8px;column-gap:18px;row-gap:18px;grid-auto-flow:dense;align-items:start}

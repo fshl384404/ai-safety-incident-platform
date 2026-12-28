@@ -30,6 +30,13 @@ async function runAssistant(){
  catch(e){assistantError.value=e.message}
  finally{assistantBusy.value=false}
 }
+function plainSummary(s){
+ return String(s||'').replace(/\r\n?/g,'\n').replace(/```[a-zA-Z0-9]*/g,'')
+  .replace(/^[ \t]{0,3}#{1,6}[ \t]+/gm,'').replace(/^[ \t]{0,3}>[ \t]?/gm,'')
+  .replace(/^[ \t]{0,3}([-+*]|\d+[.)])[ \t]+/gm,'')
+  .replace(/\[([^\]]+)\]\([^)]*\)/g,'$1').replace(/\*\*|__|`|~~/g,'')
+  .replace(/(?<!\w)[*_](?!\w)/g,'').replace(/[ \t]{2,}/g,' ').replace(/\n{3,}/g,'\n\n').trim()
+}
 function reset(){Object.assign(f,defaults);page.value=1}
 function turn(n){page.value=n;document.querySelector('#catalog').scrollIntoView()}
 function highlight(value){
@@ -84,24 +91,24 @@ onBeforeUnmount(()=>alive=false)
   <button class="refine" :aria-expanded="advanced" aria-controls="options" @click="advanced=!advanced">
    <svg width="17" height="17" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" fill="none" aria-hidden="true"><path d="M2 7h5m4 0h11M2 17h11m4 0h5"/><circle cx="9" cy="7" r="2"/><circle cx="15" cy="17" r="2"/></svg>筛选与排序
   </button>
-  <a class="submit-report" href="#/reports/new">＋ 提交报告</a>
+  <a class="submit-report" href="/reports/new">＋ 提交报告</a>
  </div>
  <section v-if="assistantError" class="assistant-error" role="status">{{assistantError}}</section>
  <section v-if="assistantData" class="assistant-results" aria-live="polite">
   <header class="assistant-heading"><div><span class="eyebrow">AI 搜索助手</span><h3>关于“{{assistantQuery}}”</h3></div><button class="link" @click="assistantData=null">收起</button></header>
-  <p class="assistant-summary">{{assistantData.summary}}</p>
-  <p v-if="!assistantData.aiAvailable||!assistantData.summaryGenerated" class="assistant-note">{{assistantData.aiAvailable?'AI 摘要暂不可用，以下为数据库检索结果。':'本地模型暂未连接，以下为数据库关键词检索结果。'}}</p>
+  <p class="assistant-summary">{{plainSummary(assistantData.summary)}}</p>
+  <p v-if="!assistantData.aiAvailable||!assistantData.summaryGenerated" class="assistant-note">{{assistantData.aiAvailable?'AI 摘要暂不可用，以下为数据库检索结果。':'以下为数据库关键词检索结果。'}}</p>
   <div v-if="!assistantData.events.length" class="assistant-empty">没有找到匹配事件，可以换一个产品名称、年份或事件特征。</div>
   <article v-for="event in assistantData.events" :key="event.id" class="assistant-event">
    <div class="assistant-event-main">
     <div class="row assistant-event-meta"><time>{{event.occurredOn||'发生时间未注明'}}</time><span>{{event.matchReason}}</span></div>
-    <h4><a :href="`#/events/${event.id}`">{{event.title}}</a></h4>
+    <h4><a :href="`/events/${event.id}`">{{event.title}}</a></h4>
     <p>{{event.summary}}</p>
     <div class="row assistant-tags"><span v-for="tag in event.tags" :key="tag" class="pill">{{tag}}</span></div>
    </div>
    <div v-if="event.related?.length" class="assistant-related">
     <small>相关内容</small>
-    <a v-for="item in event.related" :key="item.id" :href="`#/${item.kind==='POST'?'posts':'reports'}/${item.id}`">
+    <a v-for="item in event.related" :key="item.id" :href="`/${item.kind==='POST'?'posts':'reports'}/${item.id}`">
      {{item.kind==='POST'?'社区讨论':'用户报告'}} · {{item.title}}
     </a>
    </div>
@@ -125,8 +132,8 @@ onBeforeUnmount(()=>alive=false)
 <template #empty>没有符合条件的事件 <button @click="reset">清除筛选</button></template>
 <article class="event-row" v-for="e in data.items" :key="e.id">
 
-<a :href="'#/events/'+e.id" class="thumb" tabindex="-1" aria-hidden="true"><EventArt :id="e.id" :tags="e.tags"/></a>
-<div><h3><a :href="'#/events/'+e.id"><template v-for="(part,i) in highlight(e.title)" :key="i"><mark v-if="part.match">{{part.text}}</mark><template v-else>{{part.text}}</template></template></a></h3><p><template v-for="(part,i) in highlight(e.summary)" :key="i"><mark v-if="part.match">{{part.text}}</mark><template v-else>{{part.text}}</template></template></p>
+<a :href="'/events/'+e.id" class="thumb" tabindex="-1" aria-hidden="true"><EventArt :id="e.id" :tags="e.tags"/></a>
+<div><h3><a :href="'/events/'+e.id"><template v-for="(part,i) in highlight(e.title)" :key="i"><mark v-if="part.match">{{part.text}}</mark><template v-else>{{part.text}}</template></template></a></h3><p><template v-for="(part,i) in highlight(e.summary)" :key="i"><mark v-if="part.match">{{part.text}}</mark><template v-else>{{part.text}}</template></template></p>
 <div class="row meta"><button class="pill" v-for="t in e.tags" :key="t.id" :class="{blue:t.kind==='威胁类型'}" @click="f[t.kind==='威胁类型'?'threatTagId':'tagId']=t.id">{{t.name}}</button>
 
 </div></div>
@@ -135,7 +142,7 @@ onBeforeUnmount(()=>alive=false)
  <small>{{date(e.occurredOn,e.datePrecision)}} 发生</small>
  <small>{{e.sourceCount}} 个来源 · v{{e.revision}}</small>
 </div>
-<a :href="'#/events/'+e.id" class="round" aria-label="阅读通报">↗</a>
+<a :href="'/events/'+e.id" class="round" aria-label="阅读通报">↗</a>
 </article>
 </Pages>
 </section>

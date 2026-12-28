@@ -54,11 +54,11 @@ onBeforeUnmount(()=>{
   <div class="copy">
    <div class="kicker"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M5 5a10 10 0 0 0 0 14M19 5a10 10 0 0 1 0 14M8 8a6 6 0 0 0 0 8M16 8a6 6 0 0 1 0 8M12 11a1 1 0 1 0 .01 0"/></svg>焦点通报 <time>{{time(event.publishedAt).replaceAll('-','.')}}</time></div>
    <div aria-live="polite">
-    <h1 :key="event.id" :class="{long:event.title.length>96}" :title="event.title"><a :href="'#/events/'+event.id">{{event.title}}</a></h1>
+    <h1 :key="event.id" :class="{long:event.title.length>96}" :title="event.title"><a :href="'/events/'+event.id">{{event.title}}</a></h1>
    </div>
    <div class="row topics" :key="event.id"><span v-for="t in event.tags.slice(0,4)" :key="t.id" class="pill" :class="{blue:t.kind==='威胁类型'}">{{t.name}}</span></div>
    <div class="row controls">
-    <a class="button primary" :href="'#/events/'+event.id">阅读通报 <span>→</span></a>
+    <a class="button primary" :href="'/events/'+event.id">阅读通报 <span>→</span></a>
     <div class="row" v-if="items.length>1">
      <button class="round" aria-label="上一条" @click="select(index-1)">‹</button>
      <div class="steps"><button v-for="(item,i) in items" :key="item.id" :aria-current="index===i" :aria-label="'焦点通报 '+(i+1)" @click="select(i)"></button></div>

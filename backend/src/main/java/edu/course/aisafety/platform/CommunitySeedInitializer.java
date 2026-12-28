@@ -53,8 +53,8 @@ class CommunitySeedInitializer {
             JsonNode post=root.path("posts").get(i);
             Long event=eventId(post.path("eventId"));
             posts.add(store.insert(
-                "insert into contribution(author,kind,event_id,title,body,visibility) values(?,?,?, ?,?, 'VISIBLE')",
-                users.get(i%users.size()),"POST",event,post.path("title").asText(),post.path("body").asText()));
+                "insert into contribution(author,kind,event_id,title,body,visibility,created_at) values(?,?,?, ?,?, 'VISIBLE', date_sub(now(), interval ? day))",
+                users.get(i%users.size()),"POST",event,post.path("title").asText(),post.path("body").asText(),i%4));
         }
         for(int i=0;i<root.path("reports").size();i++){
             JsonNode report=root.path("reports").get(i);

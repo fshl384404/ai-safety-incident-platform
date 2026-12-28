@@ -1,18 +1,29 @@
 import { reactive,ref,watch,onUnmounted } from 'vue'
 export const state=reactive({user:null,csrf:'',facets:{items:[],years:[],total:0},toast:'',auth:false,authHint:'',afterLogin:null})
-export const path=ref(location.hash.slice(2)||'home')
-export const go=to=>{location.hash='/'+to}
-window.addEventListener('hashchange',()=>{path.value=location.hash.slice(2)||'home';window.scrollTo(0,0)})
+// 标准路径路由：/home、/reports、/events/123 等。
+const clean=()=>location.pathname.replace(/^\/+/,'')||'home'
+export const path=ref(clean())
+export const go=to=>{const p=String(to).replace(/^\/+/,'');history.pushState({},'','/'+p);path.value=p;window.scrollTo(0,0)}
+window.addEventListener('popstate',()=>{path.value=clean();window.scrollTo(0,0)})
 let timer
 export function msg(s){clearTimeout(timer);state.toast=s;timer=setTimeout(()=>state.toast='',4500)}
 export async function api(url,body,method=body===undefined?'GET':'POST'){
- const res=await fetch('/api/'+url,{method,headers:body===undefined?{}:{'Content-Type':'application/json','X-CSRF-TOKEN':state.csrf},body:body===undefined?undefined:JSON.stringify(body)})
+ const call=async()=>{
+  const ctl=new AbortController()
+  const timer=setTimeout(()=>ctl.abort(),90000)
+  try{return await fetch('/api/'+url,{method,signal:ctl.signal,
+   headers:body===undefined?{}:{'Content-Type':'application/json','X-CSRF-TOKEN':state.csrf},
+   body:body===undefined?undefined:JSON.stringify(body)})}
+  catch(e){if(e.name==='AbortError')throw Error('请求超时，请稍后重试');throw e}
+  finally{clearTimeout(timer)}
+ }
+ let res=await call()
+ if(res.status===403 && url!=='session'){await session();res=await call()}
  const data=await res.text()
  let result
  try{result=data?JSON.parse(data):null}catch{throw Error('服务不可用，请稍后重试')}
  if(!res.ok){
    if(res.status===401){state.user=null;state.auth=true}
-   if(res.status===403 && url!=='session') await session()
    throw Error(result?.message||({401:'请先登录',403:'会话已变化或权限不足，请重试',404:'内容不存在或已下线',409:'内容有变化，请刷新重试'}[res.status])||'请求失败，请检查网络和输入')
  }
  return result

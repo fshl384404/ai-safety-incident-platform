@@ -15,7 +15,7 @@ const area=computed(()=>path.value.split('/')[0])
 const id=computed(()=>path.value.split('/')[1])
 const register=ref(false),auth=ref({}),ready=ref(false),error=ref(''),busy=ref(false),authError=ref('')
 const legacy={topics:'me/subscriptions',notices:'me/notices',profile:'me/settings'}
-watch(()=>area.value,a=>{if(legacy[a])location.hash='/'+legacy[a]},{immediate:true})
+watch(()=>area.value,a=>{if(legacy[a]){history.replaceState({},'','/'+legacy[a]);path.value=legacy[a]}},{immediate:true})
 watch(()=>state.auth,open=>{auth.value={};authError.value='';register.value=false;if(!open){state.authHint='';state.afterLogin=null}})
 async function init(){
  try{error.value='';await Promise.all([session(),facets()]);ready.value=true}
@@ -39,13 +39,13 @@ onUnmounted(()=>clearInterval(timer))
 </script>
 <template>
 <header><div class="wrap bar">
- <a class="brand" href="#/home"><img src="/mark.svg" width="43" height="40" alt="">AI 安全事件通报</a>
+ <a class="brand" href="/home"><img src="/mark.svg" width="43" height="40" alt="">AI 安全事件通报</a>
  <nav aria-label="主导航">
-  <a v-for="(name,key) in {home:'事件',reports:'报告',posts:'社区',stats:'统计'}" :key="key" :class="{active:area===key||key==='home'&&area==='events'}" :href="'#/'+key">{{name}}</a>
-  <a v-if="state.user?.role==='ADMIN'" href="#/admin" :class="{active:area==='admin'}">管理后台</a>
+  <a v-for="(name,key) in {home:'事件',reports:'报告',posts:'社区',stats:'统计'}" :key="key" :class="{active:area===key||key==='home'&&area==='events'}" :href="'/'+key">{{name}}</a>
+  <a v-if="state.user?.role==='ADMIN'" href="/admin" :class="{active:area==='admin'}">管理后台</a>
  </nav>
  <div class="row user">
-  <a v-if="state.user" class="me-entry" href="#/me" :class="{active:area==='me'}" :title="'个人中心 · '+state.user.nickname">
+  <a v-if="state.user" class="me-entry" href="/me" :class="{active:area==='me'}" :title="'个人中心 · '+state.user.nickname">
    <Avatar :nickname="state.user.nickname" :avatar="state.user.avatar" :id="state.user.id" size="mini"/>
    <span class="nickname">{{state.user.nickname}}</span>
    <b v-if="state.user.unread" :aria-label="state.user.unread+' 条未读通知'">{{state.user.unread}}</b>
@@ -64,7 +64,7 @@ onUnmounted(()=>clearInterval(timer))
 <Editor :section="path.split('/')[2]" v-else-if="area==='admin' && state.user?.role==='ADMIN' && /^\d+$/.test(id||'')" :key="path" :id="id"/>
 <Admin v-else-if="area==='admin' && state.user?.role==='ADMIN'" :key="path" :id="id"/>
 <Me v-else-if="area==='me'" :key="path" :path="path"/>
-<div v-else class="empty"><button v-if="!state.user" @click="state.auth=true">请登录后访问</button><a v-else href="#/home">返回首页</a></div>
+<div v-else class="empty"><button v-if="!state.user" @click="state.auth=true">请登录后访问</button><a v-else href="/home">返回首页</a></div>
 </template>
 </main>
 <footer class="wrap row apart"><span>AI 安全事件通报平台</span><span>部分事件改编自 <a href="https://incidentdatabase.ai/" target="_blank" rel="noreferrer">AI Incident Database</a> · <a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noreferrer">CC BY-SA 4.0</a></span></footer>

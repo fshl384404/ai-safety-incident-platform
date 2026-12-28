@@ -103,7 +103,7 @@ async function logout(){
   </div>
  </div>
  <nav class="bench-tabs" aria-label="个人中心导航">
-  <a v-for="t in tabs" :key="t.key" :href="'#/me'+(t.key?'/'+t.key:'')" :class="{on:sub===t.key}">
+  <a v-for="t in tabs" :key="t.key" :href="'/me'+(t.key?'/'+t.key:'')" :class="{on:sub===t.key}">
    {{t.label}}<span v-if="t.key==='notices'&&state.user.unread" class="count">{{state.user.unread}}</span>
   </a>
  </nav>
@@ -113,7 +113,7 @@ async function logout(){
   <p v-if="overviewError" class="empty">{{overviewError}} <button @click="loadOverview">重试</button></p>
   <div v-else class="wb-grid">
    <section class="mod notices" aria-label="未读通知">
-    <div class="mod-head"><h3>未读通知</h3><a class="more" href="#/me/notices">查看通知 →</a></div>
+    <div class="mod-head"><h3>未读通知</h3><a class="more" href="/me/notices">查看通知 →</a></div>
     <div class="mod-num"><b>{{overview?.unread??0}}</b><span>条未读</span></div>
     <p class="mod-latest" v-if="overview?.latestNotice"><b>{{time(overview.latestNotice.createdAt)}}</b> · {{overview.latestNotice.title}}</p>
     <p class="mod-latest" v-else>暂时没有未读通知</p>
@@ -121,23 +121,23 @@ async function logout(){
    </section>
 
    <section class="mod reports" aria-label="我的报告">
-    <div class="mod-head"><h3>我的报告</h3><a class="more" href="#/me/reports">查看全部 →</a></div>
+    <div class="mod-head"><h3>我的报告</h3><a class="more" href="/me/reports">查看全部 →</a></div>
     <div class="mod-num"><b>{{overview?.reportPending??0}}</b><span>条待审核 · 共 {{overview?.reportTotal??0}} 条</span></div>
     <p class="mod-latest" v-if="overview?.latestReport"><b>最新：</b>{{overview.latestReport.title}}</p>
     <p class="mod-latest" v-else>还没有提交过报告</p>
-    <div class="mod-foot"><a href="#/reports/new">＋ 提交报告</a><template v-if="overview?.latestReport"><span class="dot"></span><span>最近提交 {{time(overview.latestReport.createdAt).slice(5,10)}}</span></template></div>
+    <div class="mod-foot"><a href="/reports/new">＋ 提交报告</a><template v-if="overview?.latestReport"><span class="dot"></span><span>最近提交 {{time(overview.latestReport.createdAt).slice(5,10)}}</span></template></div>
    </section>
 
    <section class="mod activity" aria-label="我的帖子与评论">
-    <div class="mod-head"><h3>我的帖子与评论</h3><a class="more" href="#/me/posts">查看全部 →</a></div>
+    <div class="mod-head"><h3>我的帖子与评论</h3><a class="more" href="/me/posts">查看全部 →</a></div>
     <div class="mod-num"><b>{{overview?.activityTotal??0}}</b><span>条动态</span></div>
     <p class="mod-latest" v-if="overview?.latestActivity"><b>最新：</b>{{overview.latestActivity.title||overview.latestActivity.excerpt}}</p>
     <p class="mod-latest" v-else>还没有发帖或评论</p>
-    <div class="mod-foot"><a href="#/posts/new">＋ 发起讨论</a><span class="dot"></span><span>{{overview?.postTotal??0}} 篇帖子 · {{overview?.commentTotal??0}} 条评论</span></div>
+    <div class="mod-foot"><a href="/posts/new">＋ 发起讨论</a><span class="dot"></span><span>{{overview?.postTotal??0}} 篇帖子 · {{overview?.commentTotal??0}} 条评论</span></div>
    </section>
 
    <section class="mod subs" aria-label="订阅标签">
-    <div class="mod-head"><h3>订阅标签</h3><a class="more" href="#/me/subscriptions">管理订阅 →</a></div>
+    <div class="mod-head"><h3>订阅标签</h3><a class="more" href="/me/subscriptions">管理订阅 →</a></div>
     <div class="mod-num"><b>{{overview?.tagCount??0}}</b><span>个标签</span></div>
     <div class="tags" v-if="overview?.tags?.length"><span class="tag" v-for="t in overview.tags" :key="t.id">{{t.name}}</span></div>
     <p class="mod-latest" v-else>还没有订阅标签</p>
@@ -145,7 +145,7 @@ async function logout(){
    </section>
 
    <section class="mod saved" aria-label="收藏的事件">
-    <div class="mod-head"><h3>收藏的事件</h3><a class="more" href="#/me/library">查看全部 →</a></div>
+    <div class="mod-head"><h3>收藏的事件</h3><a class="more" href="/me/library">查看全部 →</a></div>
     <div class="mod-num"><b>{{overview?.favoriteCount??0}}</b><span>条收藏</span></div>
     <p class="mod-latest" v-if="overview?.latestFavorite"><b>最近收藏：</b>{{overview.latestFavorite.title}}</p>
     <p class="mod-latest" v-else>还没有收藏事件</p>
@@ -153,7 +153,7 @@ async function logout(){
    </section>
 
    <section class="mod recent" aria-label="最近浏览记录">
-    <div class="mod-head"><h3>最近浏览记录</h3><a class="more" href="#/me/library/history">查看全部 →</a></div>
+    <div class="mod-head"><h3>最近浏览记录</h3><a class="more" href="/me/library/history">查看全部 →</a></div>
     <div class="mod-num"><b>{{overview?.historyCount??0}}</b><span>条记录</span></div>
     <p class="mod-latest" v-if="overview?.latestHistory"><b>{{time(overview.latestHistory.viewedAt)}}：</b>{{overview.latestHistory.title}}</p>
     <p class="mod-latest" v-else>还没有浏览记录</p>
@@ -166,7 +166,7 @@ async function logout(){
  <section v-else-if="sub==='notices'" class="panel-page">
   <div class="page-head"><h2>站内通知 <small>{{state.user.unread}} 条未读</small></h2><button class="ghost" :disabled="!state.user.unread" @click="readAll">全部标为已读</button></div>
   <Pages v-bind="{data:noticeData,error:noticeError,pending:noticePending}" @page="noticePage=$event" @retry="loadNotices">
-   <template #empty>还没有通知。<a href="#/me/subscriptions">订阅标签</a></template>
+   <template #empty>还没有通知。<a href="/me/subscriptions">订阅标签</a></template>
    <article class="row-card notice-row" :class="{unseen:!n.seen}" v-for="n in noticeData.items" :key="n.id">
     <span class="n-state">{{n.seen?'已读':'● 未读'}}</span>
     <div class="rc-main"><h3><button class="link" @click="readNotice(n.id,n.eventId)">{{n.title}}</button></h3><p>命中标签 · {{n.matched}}</p><small>{{time(n.createdAt)}}</small></div>
@@ -177,30 +177,30 @@ async function logout(){
 
  <!-- 我的报告 -->
  <section v-else-if="sub==='reports'" class="panel-page">
-  <div class="page-head"><h2>我的报告 <small>{{myReportData.total}} 份</small></h2><a class="cnew sm" href="#/reports/new">＋ 提交报告</a></div>
+  <div class="page-head"><h2>我的报告 <small>{{myReportData.total}} 份</small></h2><a class="cnew sm" href="/reports/new">＋ 提交报告</a></div>
   <div class="seg" role="tablist" aria-label="报告状态">
    <button type="button" :class="{on:reportFilter===''}" @click="reportFilter=''">全部</button>
    <button type="button" :class="{on:reportFilter==='待审核'}" @click="reportFilter='待审核'">待审核</button>
    <button type="button" :class="{on:reportFilter==='已处理'}" @click="reportFilter='已处理'">已处理</button>
   </div>
   <Pages v-bind="{data:myReportData,error:myReportError,pending:myReportPending}" @page="reportPage=$event" @retry="loadMyReports">
-   <template #empty>还没有提交过报告。<a href="#/reports/new">提交第一份报告</a></template>
+   <template #empty>还没有提交过报告。<a href="/reports/new">提交第一份报告</a></template>
    <article class="row-card" v-for="r in myReportData.items" :key="r.id">
     <span class="stamp" :class="r.state==='已处理'?'done':'pending'">{{r.state}}</span>
     <div class="rc-main">
-     <h3><a :href="'#/reports/'+r.id">{{r.title}}</a></h3>
-     <p v-if="r.state==='已处理'&&r.answer"><b class="reply-tag">编辑回复 · </b>{{r.answer}}</p>
+     <h3><a :href="'/reports/'+r.id">{{r.title}}</a></h3>
+     <p v-if="r.state==='已处理'&&r.answer"><b class="reply-tag">管理员回复 · </b>{{r.answer}}</p>
      <p v-else>{{r.excerpt}}</p>
      <small>{{time(r.createdAt)}}<template v-if="r.events"> · {{r.events}}</template></small>
     </div>
-    <a class="go" :href="'#/reports/'+r.id">查看 →</a>
+    <a class="go" :href="'/reports/'+r.id">查看 →</a>
    </article>
   </Pages>
  </section>
 
  <!-- 帖子与评论 -->
  <section v-else-if="sub==='posts'" class="panel-page">
-  <div class="page-head"><h2>帖子与评论</h2><a class="cnew sm" href="#/posts/new">＋ 发起讨论</a></div>
+  <div class="page-head"><h2>帖子与评论</h2><a class="cnew sm" href="/posts/new">＋ 发起讨论</a></div>
   <div class="seg" role="tablist" aria-label="内容类型">
    <button type="button" :class="{on:contentTab==='posts'}" @click="contentTab='posts'">我的帖子</button>
    <button type="button" :class="{on:contentTab==='comments'}" @click="contentTab='comments'">我的评论</button>
@@ -209,15 +209,15 @@ async function logout(){
    <template #empty>{{contentTab==='posts'?'还没有发过帖子。':'还没有发表过评论。'}}</template>
    <template v-if="contentTab==='posts'">
     <article class="row-card" v-for="p in contentData.items" :key="p.id">
-     <div class="rc-main"><h3><a :href="'#/posts/'+p.id">{{p.title}}</a></h3><p>{{p.excerpt}}</p><small>{{time(p.createdAt)}} · {{p.comments}} 条评论</small></div>
-     <a class="go" :href="'#/posts/'+p.id">查看 →</a>
+     <div class="rc-main"><h3><a :href="'/posts/'+p.id">{{p.title}}</a></h3><p>{{p.excerpt}}</p><small>{{time(p.createdAt)}} · {{p.comments}} 条评论</small></div>
+     <a class="go" :href="'/posts/'+p.id">查看 →</a>
     </article>
    </template>
    <template v-else>
     <article class="row-card" v-for="c in contentData.items" :key="c.id">
      <span class="cat">评论</span>
      <div class="rc-main">
-      <h3><a v-if="c.postId" :href="'#/posts/'+c.postId">回复了《{{c.postTitle}}》</a><a v-else-if="c.eventId" :href="'#/events/'+c.eventId">评论了《{{c.eventTitle}}》</a></h3>
+      <h3><a v-if="c.postId" :href="'/posts/'+c.postId">回复了《{{c.postTitle}}》</a><a v-else-if="c.eventId" :href="'/events/'+c.eventId">评论了《{{c.eventTitle}}》</a></h3>
       <p>{{c.excerpt}}</p><small>{{time(c.createdAt)}}</small>
      </div>
     </article>
@@ -246,21 +246,21 @@ async function logout(){
  <section v-else-if="sub==='library'" class="panel-page">
   <div class="page-head"><h2>收藏与浏览</h2><button v-if="libTab==='history'&&libData.items.length" class="ghost" @click="clearHistory">清空浏览记录</button></div>
   <div class="seg" role="tablist" aria-label="收藏与浏览">
-   <a :class="{on:libTab==='favorites'}" href="#/me/library">收藏的事件</a>
-   <a :class="{on:libTab==='history'}" href="#/me/library/history">最近浏览</a>
+   <a :class="{on:libTab==='favorites'}" href="/me/library">收藏的事件</a>
+   <a :class="{on:libTab==='history'}" href="/me/library/history">最近浏览</a>
   </div>
   <Pages v-bind="{data:libData,error:libError,pending:libPending}" @page="libPage=$event" @retry="loadLib">
    <template #empty>{{libTab==='favorites'?'还没有收藏事件，在事件详情页点“收藏”即可。':'还没有浏览记录。'}}</template>
    <template v-if="libTab==='favorites'">
     <article class="row-card" v-for="f in libData.items" :key="f.id">
-     <div class="rc-main"><h3><a :href="'#/events/'+f.id">{{f.title}}</a></h3><p v-if="f.tags">{{f.tags}}</p><small>收藏于 {{time(f.savedAt)}} · 发生于 {{f.occurredOn||'未注明'}}</small></div>
+     <div class="rc-main"><h3><a :href="'/events/'+f.id">{{f.title}}</a></h3><p v-if="f.tags">{{f.tags}}</p><small>收藏于 {{time(f.savedAt)}} · 发生于 {{f.occurredOn||'未注明'}}</small></div>
      <button class="ghost sm" @click="unfavorite(f)">取消收藏</button>
     </article>
    </template>
    <template v-else>
     <article class="row-card" v-for="h in libData.items" :key="h.id">
-     <div class="rc-main"><h3><a :href="'#/events/'+h.id">{{h.title}}</a></h3><small>浏览于 {{time(h.viewedAt)}} · 发生于 {{h.occurredOn||'未注明'}}</small></div>
-     <a class="go" :href="'#/events/'+h.id">查看 →</a>
+     <div class="rc-main"><h3><a :href="'/events/'+h.id">{{h.title}}</a></h3><small>浏览于 {{time(h.viewedAt)}} · 发生于 {{h.occurredOn||'未注明'}}</small></div>
+     <a class="go" :href="'/events/'+h.id">查看 →</a>
     </article>
    </template>
   </Pages>
