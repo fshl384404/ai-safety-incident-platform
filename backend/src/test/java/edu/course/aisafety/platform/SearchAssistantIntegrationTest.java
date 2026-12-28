@@ -30,6 +30,11 @@ class SearchAssistantIntegrationTest {
     @Autowired JdbcTemplate db;
     @Autowired Store store;
 
+    @org.junit.jupiter.api.BeforeEach
+    void clearCachesBetweenTests(@Autowired org.springframework.cache.CacheManager cacheManager) {
+        cacheManager.getCacheNames().forEach(name -> cacheManager.getCache(name).clear());
+    }
+
     @Test
     void publicSearchFindsVagueDescriptionAndReturnsOnlyVisibleRelatedContent() throws Exception {
         long eventId = insertNavigationEvent();
@@ -91,6 +96,29 @@ class SearchAssistantIntegrationTest {
         } finally {
             server.stop(0);
         }
+    }
+
+    @Test
+    void sseStreamEndpointPushesMetaThenDoneWhenAiDisabled() throws Exception {
+        var sessionResult = mvc.perform(get("/api/session")).andReturn();
+        MockHttpSession session = (MockHttpSession) sessionResult.getRequest().getSession(false);
+        String csrf = mapper.readTree(sessionResult.getResponse().getContentAsString()).path("csrf").asText();
+
+        var started = mvc.perform(post("/api/search-assistant/stream")
+            .session(session).header("X-CSRF-TOKEN", csrf)
+            .contentType("application/json")
+            .content("{\"query\":\"前年导航助手\"}"))
+            .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.request().asyncStarted())
+            .andReturn();
+        var finished = mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.asyncDispatch(started))
+            .andReturn();
+        String body = new String(finished.getResponse().getContentAsByteArray(), java.nio.charset.StandardCharsets.UTF_8);
+        assertEquals(200, finished.getResponse().getStatus(), body);
+        int metaIndex = body.indexOf("event:meta"), doneIndex = body.indexOf("event:done");
+        assertTrue(metaIndex >= 0 && doneIndex > metaIndex, "SSE 应先推 meta 再推 done，实际：" + body);
+        String metaData = body.substring(body.indexOf("data:", metaIndex) + 5, body.indexOf("\n\n", metaIndex)).strip();
+        JsonNode metaJson = mapper.readTree(metaData);
+        assertTrue(metaJson.path("events").size() > 0, "meta 事件应携带已提交的候选事件");
     }
 
     private long insertNavigationEvent() {

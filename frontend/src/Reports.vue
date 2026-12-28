@@ -1,16 +1,45 @@
 <script setup>
-import {ref,watch,onMounted} from 'vue'
-import {state,api,results,time,go,msg,requireLogin} from './api'
+import {ref,computed,watch,onMounted} from 'vue'
+import {state,api,results,time,go,msg,requireLogin,debounced} from './api'
+import {promptDialog,confirmDialog,openAdminMod} from './ui'
 import Pages from './Pages.vue'
 import PageBanner from './PageBanner.vue'
 import Avatar from './Avatar.vue'
 const props=defineProps(['id'])
 const page=ref(1),filter=ref(''),keyword=ref('')
+const keywordQuery=debounced(keyword,280)
 const counts=ref({all:0,pending:0,done:0})
 const item=ref(null),detailError=ref('')
 const form=ref({title:'',body:'',url:''}),saving=ref(false)
-const {data,error,pending,load}=results(()=>'feed?'+new URLSearchParams({kind:'REPORT',page:page.value,state:filter.value,keyword:keyword.value.trim(),size:10}))
-watch([filter,keyword],()=>{page.value=1})
+// 提交报告：可选关联多条已有事件，支持从事件详情页带 eventId 参数自动带入。
+const selectedEvents=ref([]),evSearch=ref(''),evOptions=ref([])
+let evTimer=0,evSeq=0
+watch(evSearch,v=>{
+ const kw=v.trim(),seq=++evSeq
+ clearTimeout(evTimer);evOptions.value=[]
+ if(!kw)return
+ evTimer=setTimeout(async()=>{
+  try{const r=await api('events?'+new URLSearchParams({keyword:kw,page:1,size:6}));if(seq===evSeq)evOptions.value=r.items.filter(e=>!selectedEvents.value.some(s=>s.id===e.id))}
+  catch{/* 候选搜索失败不影响正文填写 */}
+ },250)
+})
+function addEvent(e){if(!selectedEvents.value.some(s=>s.id===e.id))selectedEvents.value.push({id:e.id,title:e.title});evSearch.value='';evOptions.value=[]}
+function removeEvent(id){selectedEvents.value=selectedEvents.value.filter(e=>e.id!==id)}
+let prefillDone=false
+watch(()=>props.id,async v=>{
+ if(v!=='new'){prefillDone=false;return}
+ if(prefillDone)return
+ prefillDone=true
+ selectedEvents.value=[];evSearch.value=''
+ const eid=new URLSearchParams(location.search).get('eventId')
+ if(eid && /^\d+$/.test(eid)){
+  try{const ev=await api('events/'+eid);selectedEvents.value.push({id:ev.id,title:ev.document?.titleZh||ev.document?.title||('#'+ev.id)})}catch{/* 事件不存在时忽略预填 */}
+ }
+},{immediate:true})
+watch(()=>state.userEpoch,()=>{keyword.value='';filter.value='';page.value=1})
+const {data,error,pending,load}=results(()=>'feed?'+new URLSearchParams({kind:'REPORT',page:page.value,state:filter.value,keyword:keywordQuery.value.trim(),size:10}))
+watch(filter,()=>{page.value=1})
+watch(keywordQuery,()=>{page.value=1})
 function turn(n){page.value=n;window.scrollTo({top:0,behavior:'smooth'})}
 function host(u){try{return new URL(u).host.replace(/^www\./,'')}catch{return ''}}
 async function loadCounts(){
@@ -30,9 +59,23 @@ async function loadDetail(){
 }
 watch(()=>props.id,loadDetail,{immediate:true})
 onMounted(loadCounts)
+async function openHandle(){
+ if(!item.value)return
+ openAdminMod(item.value,'REPORT',async action=>{
+  if(action==='hide'||action==='remove'){go('reports');return}
+  await Promise.all([loadDetail(),loadCounts()])
+ })
+}
+async function hideReportQuick(){
+ try{await api('admin/manage/content/'+props.id,{visibility:'HIDDEN'});msg('已隐藏');go('reports')}catch(e){msg(e.message)}
+}
+async function removeReportQuick(){
+ if(!await confirmDialog({title:'确认删除',message:'删除后不可恢复。',confirmText:'删除',danger:true}))return
+ try{await api('admin/manage/content/'+props.id,{visibility:'DELETED'});msg('已删除');go('reports')}catch(e){msg(e.message)}
+}
 async function flag(){
  if(!requireLogin('登录后即可举报这份报告',flag))return
- const reason=prompt('请填写举报理由')
+ const reason=await promptDialog({title:'举报',label:'理由',multiline:true,maxLength:500})
  if(!reason)return
  try{await api('contributions/'+props.id+'/flag',{reason});msg('已提交举报')}catch(e){msg(e.message)}
 }
@@ -40,7 +83,7 @@ async function submit(){
  if(saving.value)return
  if(!requireLogin('登录后即可提交报告',submit))return
  saving.value=true
- try{const r=await api('contributions',{kind:'REPORT',...form.value});msg('报告已提交');go('reports/'+r.id)}
+ try{const r=await api('contributions',{kind:'REPORT',title:form.value.title,body:form.value.body,url:form.value.url,eventIds:selectedEvents.value.map(e=>e.id)});msg('报告已提交');go('reports/'+r.id)}
  catch(e){msg(e.message)}finally{saving.value=false}
 }
 </script>
@@ -81,11 +124,19 @@ async function submit(){
 <section v-else-if="id==='new'" class="narrow report-form">
  <a class="back" href="/reports">← 返回报告列表</a>
  <h1>提交报告</h1>
- <p class="hint">报告将公开展示，由管理员核实后回复处理说明并关联到正式事件。请勿包含个人隐私。</p>
  <form @submit.prevent="submit">
   <label>标题<input v-model="form.title" required maxlength="250" placeholder="一句话说明这份报告指向什么"></label>
-  <label>正文<textarea v-model="form.body" required maxlength="10000" rows="8" placeholder="描述你看到的情况、来源链接，以及需要管理员核实的地方"></textarea></label>
-  <label>来源链接（可选）<input type="url" v-model="form.url" placeholder="https://"></label>
+  <div class="rep-events">
+   <label>关联事件<input type="search" v-model="evSearch" placeholder="输入事件标题关键词搜索并点选"></label>
+   <div v-if="selectedEvents.length" class="rep-ev-chips">
+    <span v-for="e in selectedEvents" :key="e.id" class="rep-ev-chip">#{{e.id}} {{e.title}}<button type="button" aria-label="移除关联事件" @click="removeEvent(e.id)">×</button></span>
+   </div>
+   <div v-if="evOptions.length" class="rep-ev-options">
+    <button type="button" v-for="e in evOptions" :key="e.id" @click="addEvent(e)">#{{e.id}} {{e.title}}</button>
+   </div>
+  </div>
+  <label>正文<textarea v-model="form.body" required maxlength="10000" rows="8" ></textarea></label>
+  <label>来源链接<input type="url" v-model="form.url" placeholder="https://"></label>
   <div class="row"><button class="primary" :disabled="saving">{{saving?'提交中…':'提交报告'}}</button></div>
  </form>
 </section>
@@ -94,7 +145,7 @@ async function submit(){
 <section v-else class="narrow report-detail">
  <a class="back" href="/reports">← 返回报告列表</a>
  <p v-if="detailError" class="empty">{{detailError}}</p>
- <div v-else-if="!item" class="empty">加载中…</div>
+ <div v-else-if="!item" class="letter sk-letter" aria-busy="true" aria-label="报告加载中"><div class="sk-bar"></div><i></i><b></b><b></b><p></p><p></p><p></p></div>
  <article v-else class="letter">
   <div class="band" :class="item.state==='已处理'?'done':'pending'"></div>
   <div class="pad">
@@ -114,8 +165,12 @@ async function submit(){
    <div v-else class="waiting"><i></i>管理员尚未回复 · 等待核实</div>
    <div v-if="item.events?.length" class="evs"><a v-for="e in item.events" :key="e.id" :href="'/events/'+e.id"><span>关联事件 · {{e.title}}</span><small>查看事件 →</small></a></div>
    <div class="actions">
-    <button type="button" class="rbtn" @click="flag">举报这份报告</button>
-    <a v-if="state.user?.role==='ADMIN'" class="rbtn admin" href="/admin/reports">处理报告 →</a>
+    <template v-if="state.user?.role==='ADMIN'">
+     <button type="button" class="rbtn admin-act" @click="openHandle">处理</button>
+     <button type="button" class="rbtn" @click="hideReportQuick">隐藏</button>
+     <button type="button" class="rbtn danger" @click="removeReportQuick">删除</button>
+    </template>
+    <button v-else type="button" class="rbtn" @click="flag">举报</button>
    </div>
   </div>
  </article>
@@ -202,4 +257,23 @@ async function submit(){
  @keyframes rowIn{from{opacity:0;transform:translateY(8px)}}
  @keyframes rise{from{opacity:0;transform:translateY(10px)}}
 }
+.sk-letter{position:relative;overflow:hidden}
+.sk-letter i,.sk-letter b,.sk-letter p{display:block;border-radius:7px;background:#eef3fb;margin:12px 32px}
+.sk-letter i{width:90px;height:14px;margin-top:28px}
+.sk-letter b{width:75%;height:26px}
+.sk-letter b:nth-of-type(2){width:40%;height:16px}
+.sk-letter p{height:14px;width:85%}
+.sk-letter p:last-child{width:60%}
+.sk-bar{height:5px;background:#e6eeff}
+@media(prefers-reduced-motion:no-preference){.sk-letter i,.sk-letter b,.sk-letter p{animation:skpulse 1.4s ease-in-out infinite}@keyframes skpulse{50%{opacity:.45}}}
+.rep-events{display:grid;gap:8px}
+.rep-ev-chips{display:flex;flex-wrap:wrap;gap:7px}
+.rep-ev-chip{display:inline-flex;align-items:center;gap:6px;padding:5px 10px;border-radius:8px;background:#eef3ff;color:#2445c4;font-size:12.5px;font-weight:600;max-width:100%}
+.rep-ev-chip button{border:0;background:transparent;color:#6d84b8;padding:0 2px;font-size:15px;line-height:1;min-height:0}
+.rep-ev-options{display:grid;gap:4px;border:1px solid #e1e8f4;border-radius:10px;padding:6px;background:#fff;max-height:220px;overflow:auto}
+.rep-ev-options button{justify-content:flex-start;text-align:left;border:0;background:transparent;font-size:13px;padding:7px 10px;border-radius:6px;font-weight:500;color:#273a5c}
+.rep-ev-options button:hover{background:#f1f5ff}
+.admin-act{border-color:#3158e8;color:#3158e8;font-weight:650}
+.rbtn.danger{color:#c53030}
+.rbtn.danger:hover{border-color:#efb3b3;color:#b42222;background:#fff5f5}
 </style>

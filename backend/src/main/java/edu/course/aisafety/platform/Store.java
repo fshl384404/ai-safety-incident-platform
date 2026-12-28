@@ -55,9 +55,17 @@ class Store {
         }
         return v;
     }
+    /** 统计总数时去掉最外层排序子句，避免 MySQL 为 count 子查询多做一次排序。 */
+    static String withoutOrderBy(String sql){
+        int idx=sql.toLowerCase(Locale.ROOT).lastIndexOf(" order by ");
+        return idx>0 ? sql.substring(0,idx) : sql;
+    }
     Map<String,Object> list(String sql,List<Object> params,int page,int size){
         check(page>0 && page<=100000 && size>0 && size<=100,"页码或每页条数无效");
-        long total=count("select count(*) from ("+sql+") results",params.toArray());
+        String bare=withoutOrderBy(sql);
+        // 排序子句可能含 ? 占位符（如相关度排序），count 只绑定去排序后 SQL 实际包含的参数前缀。
+        int usedParams=(int)bare.chars().filter(ch->ch=='?').count();
+        long total=count("select count(*) from ("+bare+") results",params.subList(0,usedParams).toArray());
         var args=new ArrayList<>(params);
         args.add(size);
         args.add((page-1)*size);

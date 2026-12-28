@@ -47,25 +47,7 @@ main:not(.reading-site) mark{background:#71dcff70}
 .comments .author .avatar{width:29px;height:29px}
 .comments .actions{gap:15px}
 
-/* Subscriptions, notices and account */
-.topics-page>.entry{display:grid;grid-template-columns:135px 1fr;align-items:start;padding:20px 0;margin:0}
-.topics-page>.entry h3{font-size:16px;margin:5px 0}
-.topics-page .wrap-tags{gap:9px}
-.topics-page .wrap-tags .pill{font-size:14px;border-radius:22px;padding:7px 14px;background:var(--ice);color:#394d71}
-.topics-page .wrap-tags .pill:hover{background:#e5eeff}
-.topics-page .wrap-tags .pill[aria-pressed=true]{background:var(--blue);color:white}
-.topics-page .empty{padding:26px;background:var(--ice);border-radius:13px}
-.inbox>.row,.profile .identity{padding:22px 28px;border-radius:18px;background:linear-gradient(105deg,#f6f9ff,#e4edff);margin-bottom:24px}
-.inbox article.unseen{border-left:4px solid var(--blue);background:#f7faff}
-.profile .identity{gap:17px}
-.profile .identity .avatar{width:60px;height:60px;font-size:22px;background:var(--blue);color:white}
-.profile .identity>div{flex:1}
-.profile .identity h2{margin:0 0 2px;font-size:28px}
-.profile .identity>button{border-radius:24px}
-.profile .grid{gap:20px}
-.profile form{align-content:start;margin:0}
-.profile form h3{margin:0;font-size:18px}
-.profile form .primary{justify-self:start}
+/* 个人中心页面样式已内聚至 Me.vue scoped 样式块 */
 
 /* Charts and editorial workspace */
 .stats-page .section-cover{min-height:140px}
@@ -75,24 +57,7 @@ main:not(.reading-site) mark{background:#71dcff70}
 .chart-grid{gap:20px}
 .chart-card{border-radius:16px;padding:20px 22px}
 .chart-card h2{font-size:18px;letter-spacing:-.25px;padding-bottom:12px;border-bottom:1px solid var(--line)}
-.admin-view{max-width:1140px}
-.admin-view h1{margin:0;font-size:34px}
-.admin-stat{position:relative;gap:7px;justify-content:start;background:linear-gradient(135deg,#f7faff,#eaf0ff)}
-.admin-stat small{order:-1}
-.admin-stat span{position:absolute;right:20px;top:14px;font-size:17px}
-.admin-stat.chosen{background:var(--ink);border-color:var(--ink)}
-.admin-stat.chosen:not(:hover) :is(small,b,span){color:white}
-.admin-tabs{gap:18px;padding:16px 0}
-.admin-tab-group button{border-radius:23px;padding:7px 15px;font-size:14px}
-.admin-tab-group button.chosen{background:var(--ink);color:white}
-.admin-view .admin-tools:not(.apart){margin:0 0 18px;align-items:center}
-.admin-tools input{margin-left:auto}
-.admin-row{padding:17px 8px;margin:0}
-.admin-row.record{display:grid;align-items:center;grid-template-columns:152px minmax(0,1fr) 118px;gap:18px}
-.record h3{font-size:16px;letter-spacing:-.2px;margin:0;line-height:1.42}
-.record>a{text-align:right;font-size:14px}
-.admin-row:hover{background:var(--ice)}
-.admin-view .choices,.tag-choices{max-height:285px;padding:12px 16px;background:white;border:1px solid var(--line);border-radius:12px}
+.choices,.tag-choices{max-height:285px;padding:12px 16px;background:white;border:1px solid var(--line);border-radius:12px}
 .editor>h2{margin-top:22px}
 .editor fieldset{gap:18px}
 .editor fieldset>.row{align-items:end}
@@ -106,7 +71,7 @@ main:not(.reading-site) mark{background:#71dcff70}
 .editor-section .grid button{justify-self:start;align-self:end}
 .editor-save{justify-content:end}
 @media(prefers-reduced-motion:no-preference){
- .feed-item,.admin-row,.profile .grid,.inbox article,.chart-card,.story>article,.narrow>form{animation:enter .4s var(--ease) backwards}
+ .feed-item,.chart-card,.story>article,.narrow>form{animation:enter .4s var(--ease) backwards}
  .feed-item:nth-of-type(2),.chart-card:nth-child(2){animation-delay:50ms}
  .feed-item:nth-of-type(3),.chart-card:nth-child(3){animation-delay:90ms}
  .feed-item:nth-of-type(4),.chart-card:nth-child(4){animation-delay:120ms}

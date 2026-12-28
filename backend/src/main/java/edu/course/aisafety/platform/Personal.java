@@ -27,25 +27,41 @@ class Personal {
     Object overview(){
         long who=uid();
         var out=new LinkedHashMap<String,Object>();
-        out.put("unread",store.count("select count(*) from notice n join incident i on i.id=n.event_id where i.status='PUBLISHED' and n.user_id=? and n.seen=0",who));
-        out.put("latestNotice",first("select n.id,n.event_id eventId,"+EVENT_TITLE+" title,n.matched,n.created_at createdAt from notice n join incident i on i.id=n.event_id where n.user_id=? and i.status='PUBLISHED' order by n.id desc limit 1",who));
-
-        out.put("reportPending",store.count("select count(*) from contribution where author=? and kind='REPORT' and visibility='VISIBLE' and state='待审核'",who));
-        out.put("reportTotal",store.count("select count(*) from contribution where author=? and kind='REPORT' and visibility='VISIBLE'",who));
+        // 8 个计数标量子查询合并为 1 次 SQL 往返，替代原先 8 次独立 count 请求。
+        var c=db.queryForMap("""
+            select
+              (select count(*) from notice n join incident i on i.id=n.event_id where i.status='PUBLISHED' and n.user_id=? and n.seen=0)
+                + (select count(*) from user_message m where m.user_id=? and m.seen=false) unread,
+              (select count(*) from contribution where author=? and kind='REPORT' and visibility='VISIBLE' and state='待审核') reportPending,
+              (select count(*) from contribution where author=? and kind='REPORT' and visibility='VISIBLE') reportTotal,
+              (select count(*) from contribution where author=? and kind='POST' and visibility='VISIBLE') postTotal,
+              (select count(*) from contribution where author=? and kind='COMMENT' and visibility='VISIBLE') commentTotal,
+              (select count(*) from subscription where user_id=?) tagCount,
+              (select count(*) from favorite where user_id=?) favoriteCount,
+              (select count(*) from view_history where user_id=?) historyCount
+            """,who,who,who,who,who,who,who,who,who);
+        out.put("unread",c.get("unread"));
+        out.put("latestNotice",first("""
+            select * from (
+              select n.id id,'EVENT' source,coalesce(nullif(json_unquote(i.document->'$.titleZh'),''),i.title) title,
+                n.matched matched,concat('/events/',n.event_id) link,n.event_id eventId,n.created_at createdAt
+              from notice n join incident i on i.id=n.event_id where n.user_id=? and i.status='PUBLISHED'
+              union all
+              select m.id id,'MSG' source,m.title title,
+                case m.kind when 'BROADCAST' then '管理员广播' else '处理通知' end matched,m.link link,null eventId,m.created_at createdAt
+              from user_message m where m.user_id=?
+            ) latest order by createdAt desc,source desc,id desc limit 1
+            """,who,who));
+        out.put("reportPending",c.get("reportPending"));out.put("reportTotal",c.get("reportTotal"));
         out.put("latestReport",first("select id,title,state,created_at createdAt from contribution where author=? and kind='REPORT' and visibility='VISIBLE' order by id desc limit 1",who));
-
-        long posts=store.count("select count(*) from contribution where author=? and kind='POST' and visibility='VISIBLE'",who);
-        long comments=store.count("select count(*) from contribution where author=? and kind='COMMENT' and visibility='VISIBLE'",who);
-        out.put("postTotal",posts);out.put("commentTotal",comments);out.put("activityTotal",posts+comments);
+        long posts=((Number)c.get("postTotal")).longValue(),comments=((Number)c.get("commentTotal")).longValue();
+        out.put("postTotal",c.get("postTotal"));out.put("commentTotal",c.get("commentTotal"));out.put("activityTotal",posts+comments);
         out.put("latestActivity",first("select id,kind,title,left(body,90) excerpt,created_at createdAt from contribution where author=? and kind in ('POST','COMMENT') and visibility='VISIBLE' order by id desc limit 1",who));
-
-        out.put("tagCount",store.count("select count(*) from subscription where user_id=?",who));
+        out.put("tagCount",c.get("tagCount"));
         out.put("tags",db.queryForList("select t.id,t.name,t.kind from subscription s join tag t on t.id=s.tag_id where s.user_id=? order by t.kind,t.name limit 8",who));
-
-        out.put("favoriteCount",store.count("select count(*) from favorite where user_id=?",who));
+        out.put("favoriteCount",c.get("favoriteCount"));
         out.put("latestFavorite",first("select f.event_id id,"+EVENT_TITLE+" title,f.created_at savedAt from favorite f join incident i on i.id=f.event_id where f.user_id=? and i.status='PUBLISHED' order by f.created_at desc limit 1",who));
-
-        out.put("historyCount",store.count("select count(*) from view_history where user_id=?",who));
+        out.put("historyCount",c.get("historyCount"));
         out.put("latestHistory",first("select h.event_id id,"+EVENT_TITLE+" title,h.viewed_at viewedAt from view_history h join incident i on i.id=h.event_id where h.user_id=? and i.status='PUBLISHED' order by h.viewed_at desc limit 1",who));
         return out;
     }

@@ -1,6 +1,7 @@
 <script setup>
 import {ref,computed,watch,nextTick,onMounted,onBeforeUnmount} from 'vue'
-import {state,api,results,time,go,msg,requireLogin} from './api'
+import {state,api,results,time,go,msg,requireLogin,debounced,hash,contentHref,session} from './api'
+import {promptDialog,confirmDialog} from './ui'
 import Pages from './Pages.vue'
 import PostCover from './PostCover.vue'
 import PageBanner from './PageBanner.vue'
@@ -11,17 +12,54 @@ const comment=props.kind==='COMMENT'
 const page=ref(1),sort=ref('latest'),keyword=ref('')
 const keywordKey='community-post-keyword'
 if(!comment)keyword.value=sessionStorage.getItem(keywordKey)||''
-watch(keyword,v=>{if(!comment){sessionStorage.setItem(keywordKey,v);page.value=1}})
+const keywordQuery=debounced(keyword,280)
+watch(keyword,v=>{if(!comment)sessionStorage.setItem(keywordKey,v)})
+watch(keywordQuery,()=>{page.value=1})
+watch(()=>state.userEpoch,()=>{keyword.value='';sessionStorage.removeItem(keywordKey);sort.value='latest';page.value=1})
 watch(sort,()=>{page.value=1})
 const mine=computed(()=>sort.value==='mine')
+const hashComment=()=>{const m=location.hash.match(/^#comment-(\d+)$/);return m?Number(m[1]):0}
+const focusId=ref(comment?hashComment():0),focusLoaded=ref(false),highlightId=ref(0)
+let focusFlashTimer=0
 const {data,error,pending,load}=results(()=>{
  if(props.id && props.id!=='new') return 'feed/'+props.id
- if(comment) return 'feed?'+new URLSearchParams({kind:'COMMENT',parent:props.parent||0,page:page.value})
- return 'feed?'+new URLSearchParams({kind:'POST',page:page.value,sort:sort.value==='hot'?'hot':'',keyword:keyword.value.trim(),size:15,...(mine.value?{mine:'true'}:{})})
+ if(comment){
+  const params=new URLSearchParams({kind:'COMMENT',parent:props.parent||0,page:String(focusId.value&&!focusLoaded.value?1:page.value),size:'15'})
+  if(focusId.value&&!focusLoaded.value)params.set('focus',String(focusId.value))
+  return 'feed?'+params
+ }
+ return 'feed?'+new URLSearchParams({kind:'POST',page:page.value,sort:sort.value==='hot'?'hot':'',keyword:keywordQuery.value.trim(),size:15,...(mine.value?{mine:'true'}:{})})
 })
+watch(data,async val=>{
+ if(!comment||!focusId.value||focusLoaded.value)return
+  if((val.items||[]).some(c=>c.id===focusId.value)){
+   const targetPage=Number(val.page)||1
+   focusLoaded.value=true
+   if(page.value!==targetPage)page.value=targetPage
+   await nextTick()
+   scrollToComment(focusId.value)
+ }
+},{immediate:true})
+watch(hash,()=>{
+ if(!comment)return
+ const cid=hashComment()
+ if(!cid)return
+ focusId.value=cid;focusLoaded.value=false;page.value=1
+})
+function scrollToComment(id){
+ const el=document.getElementById('comment-'+id)
+ if(!el)return
+ const top=Math.max(0,el.getBoundingClientRect().top+window.scrollY-115)
+ window.scrollTo({top,behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'})
+ highlightId.value=id
+ clearTimeout(focusFlashTimer)
+ focusFlashTimer=setTimeout(()=>{if(highlightId.value===id)highlightId.value=0},3600)
+}
+function turnComments(n){focusId.value=0;focusLoaded.value=true;page.value=n}
+function commentHrefOf(c){return contentHref('COMMENT',c.id,c.postId,props.parent>0?props.parent:c.eventId)}
 const hotPost=ref(null)
 const totalPosts=computed(()=>Number(data.value.total)||0)
-const browsing=computed(()=>!keyword.value.trim() && sort.value==='latest' && page.value===1)
+const browsing=computed(()=>!keywordQuery.value.trim() && sort.value==='latest' && page.value===1)
 const showHot=computed(()=>!comment && !props.id && browsing.value && !!hotPost.value)
 const tiles=computed(()=>{
  const items=data.value.items||[]
@@ -40,11 +78,11 @@ function layout(){
  const el=grid.value;if(!el)return
  const cs=getComputedStyle(el)
  const row=parseFloat(cs.gridAutoRows)||8,gap=parseFloat(cs.rowGap)||16
- el.querySelectorAll('.tile').forEach(t=>{
-  t.style.gridRowEnd='auto'
-  const h=t.getBoundingClientRect().height
-  t.style.gridRowEnd='span '+Math.max(1,Math.ceil((h+gap)/(row+gap)))
- })
+ const tiles=Array.from(el.querySelectorAll('.tile'))
+ // 两遍批处理：先统一重置并读取高度，再统一写入，避免读写交错触发强制同步重排。
+ tiles.forEach(t=>{t.style.gridRowEnd='auto'})
+ const heights=tiles.map(t=>t.getBoundingClientRect().height)
+ tiles.forEach((t,i)=>{t.style.gridRowEnd='span '+Math.max(1,Math.ceil((heights[i]+gap)/(row+gap)))})
 }
 function scheduleLayout(){cancelAnimationFrame(raf);raf=requestAnimationFrame(layout)}
 watch(data,()=>nextTick(scheduleLayout))
@@ -91,22 +129,34 @@ async function send(){
  }catch(e){msg(e.message)}finally{saving.value=false}
 }
 async function remove(c){
- if(!confirm('确定删除此内容？'))return
- try{await api('contributions/'+c.id,{delete:true},'PATCH');if(comment)await load();else go('posts')}catch(e){msg(e.message)}
+ if(!await confirmDialog({title:'删除内容',message:'确定删除这条内容吗？删除后其他用户将不再看到它。',confirmText:'确认删除',danger:true}))return
+ try{await api('contributions/'+c.id,{delete:true},'PATCH');if(comment)await load();else go('posts');msg('已删除')}catch(e){msg(e.message)}
 }
 async function flag(c){
  if(!requireLogin('登录后即可举报',()=>flag(c)))return
- const reason=prompt('请填写举报理由')
+ const reason=await promptDialog({title:'举报',label:'理由',multiline:true,maxLength:500})
  if(!reason)return
  try{await api('contributions/'+c.id+'/flag',{reason});msg('已提交举报')}catch(e){msg(e.message)}
 }
+async function adminHide(c){
+ try{await api('admin/manage/content/'+c.id,{visibility:'HIDDEN'});msg('已隐藏');session().catch(()=>{});if(comment)await load();else go('posts')}catch(e){msg(e.message)}
+}
+async function adminRemove(c){
+ if(!await confirmDialog({title:'确认删除',message:'删除后不可恢复。',confirmText:'删除',danger:true}))return
+ try{await api('admin/manage/content/'+c.id,{visibility:'DELETED'});msg('已删除');session().catch(()=>{});if(comment)await load();else go('posts')}catch(e){msg(e.message)}
+}
+const initialAnim=ref(true)
+let ro=null
+watch(grid,(el,old)=>{if(old)ro?.unobserve(old);if(el)ro?.observe(el)},{flush:'post'})
 onMounted(()=>{
- if(comment)return
- api('feed?kind=POST&sort=hot&today=true&size=1').then(r=>hotPost.value=r.items?.[0]||null).catch(()=>{})
+ if(comment){initialAnim.value=false;return}
+ setTimeout(()=>{initialAnim.value=false},1300)
+ api('feed?kind=POST&sort=hot&today=true&size=1').then(r=>{hotPost.value=r.items?.[0]||null}).catch(()=>{})
+ if(typeof ResizeObserver!=='undefined'){ro=new ResizeObserver(scheduleLayout);if(grid.value)ro.observe(grid.value)}
  if(document.fonts?.ready)document.fonts.ready.then(scheduleLayout)
  window.addEventListener('resize',scheduleLayout)
 })
-onBeforeUnmount(()=>{window.removeEventListener('resize',scheduleLayout);cancelAnimationFrame(raf)})
+onBeforeUnmount(()=>{window.removeEventListener('resize',scheduleLayout);cancelAnimationFrame(raf);ro?.disconnect()})
 </script>
 
 <template>
@@ -118,12 +168,13 @@ onBeforeUnmount(()=>{window.removeEventListener('resize',scheduleLayout);cancelA
   <label v-else>发表评论<textarea v-model="form.body" required maxlength="3000" rows="3" placeholder="写下你的看法，引用来源时请附上链接"></textarea></label>
   <div class="row"><button class="primary" :disabled="saving">{{editing?'保存修改':'发表评论'}}</button><button v-if="editing" type="button" @click="editing=null">取消</button></div>
  </form>
- <Pages v-bind="{data,error,pending}" @page="page=$event" @retry="load">
+ <Pages v-bind="{data,error,pending}" @page="turnComments" @retry="load">
   <template #empty>暂无评论</template>
-  <article class="entry feed-item" v-for="c in data.items" :key="c.id">
-   <div class="row author"><Avatar :nickname="c.nickname" :avatar="c.avatar" :id="c.author"/><b>{{c.nickname}}</b><small>{{time(c.createdAt)}}</small></div>
+  <article class="entry feed-item comment-item" :id="'comment-'+c.id" :class="{flash:highlightId===c.id}" v-for="c in data.items" :key="c.id">
+   <div class="row author"><Avatar :nickname="c.nickname" :avatar="c.avatar" :id="c.author"/><b>{{c.nickname}}</b><small>{{time(c.createdAt)}}</small><a class="c-anchor" :href="commentHrefOf(c)" title="评论链接">#</a></div>
    <p class="prose">{{c.body}}</p>
-   <div class="row actions"><template v-if="state.user?.id===c.author"><button @click="editing={...c}">编辑</button><button @click="remove(c)">删除</button></template><button @click="flag(c)">举报</button></div>
+   <div class="row actions"><template v-if="state.user?.id===c.author"><button @click="editing={...c}">编辑</button><button @click="remove(c)">删除</button></template><button v-if="state.user?.role!=='ADMIN'" @click="flag(c)">举报</button></div>
+   <div v-if="state.user?.role==='ADMIN'" class="row actions admin-actions"><button type="button" @click="adminHide(c)">隐藏</button><button type="button" class="ad-del" @click="adminRemove(c)">删除</button></div>
   </article>
  </Pages>
 </section>
@@ -132,10 +183,9 @@ onBeforeUnmount(()=>{window.removeEventListener('resize',scheduleLayout);cancelA
 <section v-else-if="id==='new'" class="narrow post-form">
  <a class="back" href="/posts">← 返回社区</a>
  <h1>发起讨论</h1>
- <p class="hint">帖子可以关联一条已有事件，帮助读者从讨论回到通报记录。</p>
- <form @submit.prevent="send">
+  <form @submit.prevent="send">
   <label>标题<input v-model="form.title" required maxlength="250" placeholder="一句话说清你想讨论的问题"></label>
-  <div class="event-picker"><label>关联事件（可选）<input v-model="eventSearch" type="search" placeholder="输入事件标题或关键词"></label><small role="status" v-if="problem">{{problem}}</small><div v-if="selectedEvent" class="selected-event"><span>{{selectedEvent.title}}</span><button type="button" class="link" @click="selectedEvent=null">移除</button></div><div v-if="eventOptions.length" class="choices event-options"><button type="button" v-for="e in eventOptions" :key="e.id" @click="chooseEvent(e)">{{e.title}}</button></div></div>
+  <div class="event-picker"><label>关联事件<input v-model="eventSearch" type="search" placeholder="输入事件标题或关键词"></label><small role="status" v-if="problem">{{problem}}</small><div v-if="selectedEvent" class="selected-event"><span>{{selectedEvent.title}}</span><button type="button" class="link" @click="selectedEvent=null">移除</button></div><div v-if="eventOptions.length" class="choices event-options"><button type="button" v-for="e in eventOptions" :key="e.id" @click="chooseEvent(e)">{{e.title}}</button></div></div>
   <label>正文<textarea v-model="form.body" required maxlength="10000" rows="8" placeholder="描述背景、你的观察和想讨论的问题"></textarea></label>
   <div class="row"><button class="primary" :disabled="saving">{{saving?'发布中…':'发布帖子'}}</button></div>
  </form>
@@ -154,11 +204,12 @@ onBeforeUnmount(()=>{window.removeEventListener('resize',scheduleLayout);cancelA
   <a v-if="data.event" class="linked-event" :href="'/events/'+data.event.id"><span>关联事件 · {{data.event.title}}</span><small>查看事件 →</small></a>
   <div class="row actions">
    <template v-if="data.author===state.user?.id"><button @click="startEdit(data)">编辑</button><button @click="remove(data)">删除</button></template>
-   <button @click="flag(data)">举报</button>
+   <button v-if="state.user?.role!=='ADMIN'" @click="flag(data)">举报</button>
   </div>
+  <div v-if="state.user?.role==='ADMIN'" class="row actions admin-actions"><button type="button" @click="adminHide(data)">隐藏</button><button type="button" class="ad-del" @click="adminRemove(data)">删除</button></div>
   <form v-if="editing" class="edit-form" @submit.prevent="send">
    <label>标题<input v-model="editing.title" required maxlength="250"></label>
-   <div class="event-picker"><label>关联事件（可选）<input v-model="eventSearch" type="search" placeholder="输入事件标题或关键词"></label><small role="status" v-if="problem">{{problem}}</small><div v-if="selectedEvent" class="selected-event"><span>{{selectedEvent.title}}</span><button type="button" class="link" @click="selectedEvent=null">移除</button></div><div v-if="eventOptions.length" class="choices event-options"><button type="button" v-for="e in eventOptions" :key="e.id" @click="chooseEvent(e)">{{e.title}}</button></div></div>
+   <div class="event-picker"><label>关联事件<input v-model="eventSearch" type="search" placeholder="输入事件标题或关键词"></label><small role="status" v-if="problem">{{problem}}</small><div v-if="selectedEvent" class="selected-event"><span>{{selectedEvent.title}}</span><button type="button" class="link" @click="selectedEvent=null">移除</button></div><div v-if="eventOptions.length" class="choices event-options"><button type="button" v-for="e in eventOptions" :key="e.id" @click="chooseEvent(e)">{{e.title}}</button></div></div>
    <label>正文<textarea v-model="editing.body" required maxlength="10000" rows="6"></textarea></label>
    <div class="row"><button class="primary" :disabled="saving">{{saving?'保存中…':'保存修改'}}</button><button type="button" @click="editing=null">取消</button></div>
   </form>
@@ -181,7 +232,7 @@ onBeforeUnmount(()=>{window.removeEventListener('resize',scheduleLayout);cancelA
  </div>
  <Pages v-bind="{data,error,pending}" @page="turn" @retry="load">
   <template #empty>{{keyword?'没有找到包含“'+keyword+'”的帖子。':'还没有帖子，来发起第一个话题吧。'}}</template>
-  <section class="masonry" ref="grid" aria-label="帖子瀑布流">
+  <section class="masonry" :class="{animate:initialAnim}" ref="grid" aria-label="帖子瀑布流">
    <a v-if="showHot" class="tile hot" :href="'/posts/'+hotPost.id">
     <span class="spot-flag"><i></i>今日热议</span>
     <h2>{{hotPost.title}}</h2>
@@ -262,11 +313,19 @@ onBeforeUnmount(()=>{window.removeEventListener('resize',scheduleLayout);cancelA
 @keyframes pulse{0%,100%{opacity:1;box-shadow:0 0 0 0 #ffd66b66}50%{opacity:.7;box-shadow:0 0 0 5px #ffd66b00}}
 @media(prefers-reduced-motion:no-preference){
  .ctools,.csub{animation:rise .42s var(--ease) backwards}
- .tile{animation:tileIn .46s var(--ease) backwards;animation-delay:calc(var(--i,0)*38ms)}
+ .masonry.animate .tile{animation:tileIn .46s var(--ease) backwards;animation-delay:calc(var(--i,0)*38ms)}
  @keyframes tileIn{from{opacity:0;transform:translateY(14px) scale(.985)}}
  @keyframes rise{from{opacity:0;transform:translateY(10px)}}
 }
 @media(prefers-reduced-motion:reduce){
  .hot:before,.spot-flag i{animation:none}
 }
+.admin-actions{margin-top:8px;gap:12px}
+.admin-actions button{font-size:12.5px;color:#52658a}
+.admin-actions button:hover{color:#3158e8}
+.admin-actions .ad-del,.admin-actions .ad-del:hover{color:#c53030}
+.comment-item{scroll-margin-top:120px;border-radius:12px;transition:background .25s,box-shadow .25s}
+.comment-item.flash{background:#eef4ff;box-shadow:0 0 0 6px #eef4ff}
+.c-anchor{font-size:12px;color:#b6c2d6;text-decoration:none;padding:0 3px}
+.c-anchor:hover{color:#3158e8}
 </style>

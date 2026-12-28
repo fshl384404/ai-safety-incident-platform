@@ -24,6 +24,11 @@ watch(event,async (item,old,cleanup)=>{
  let active=true
  cleanup(()=>active=false)
  sources.value=[]
+ // 列表接口已返回 sources，轮播切换直接复用，不再每条触发一次全量详情查询。
+ if(item.sources){
+  sources.value=(item.sources||[]).filter(s=>/^https?:\/\//i.test(s.url)).slice(0,5)
+  return
+ }
  try{
   const data=await api('events/'+item.id)
   if(active)sources.value=(data.document.sources||[]).filter(s=>/^https?:\/\//i.test(s.url)).slice(0,5)

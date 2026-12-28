@@ -17,7 +17,9 @@ import static edu.course.aisafety.platform.Sessions.uid;
 class Publication {
     private final Store store;
     private final JdbcTemplate db;
-    Publication(Store store){this.store=store;db=store.db;}
+    private final PlatformCache cache;
+    private final AdminOps adminOps;
+    Publication(Store store,PlatformCache cache,AdminOps adminOps){this.store=store;db=store.db;this.cache=cache;this.adminOps=adminOps;}
 
     static String date(JsonNode node,String field,boolean required){
         String v=text(node,field,10,required);
@@ -44,8 +46,6 @@ class Publication {
             doc.set("original",store.mapper.valueToTree(Map.of("title",text(data,"originalTitle",1000,false),
                 "description",text(data,"originalDescription",20000,false))));
         }
-        for(var key:List.of("description","organization","affected","impact","response"))
-            doc.put(key,text(data,key,15000,false));
         doc.put("occurredOn",date(data,"occurredOn",publishing));
         doc.put("discoveredOn",date(data,"discoveredOn",false));
         doc.put("precision",precision(data));
@@ -67,12 +67,18 @@ class Publication {
         for(var tag:data.path("tags")) ids.add(tag.path("id").asLong(tag.asLong()));
         check(ids.size()<=32,"最多选择 32 个标签");
         boolean hasThreat=false;
-        for(long id:ids){
-            var matches=db.queryForList("select id,kind,name from tag where id=? and active for share",id);
-            check(!matches.isEmpty(),"标签已停用或不存在，请重新选择");
-            var tag=matches.getFirst();
-            tags.add(store.mapper.valueToTree(tag));
-            if("威胁类型".equals(tag.get("kind"))) hasThreat=true;
+        if(!ids.isEmpty()){
+            // 批量查询标签替代逐个查询，避免最多 32 次往返；仍按原 TreeSet 顺序写入 JSON。
+            String placeholders=String.join(",",Collections.nCopies(ids.size(),"?"));
+            var rows=db.queryForList("select id,kind,name from tag where id in ("+placeholders+") and active for share",ids.toArray());
+            var byId=new HashMap<Long,Map<String,Object>>();
+            for(var r:rows) byId.put(((Number)r.get("id")).longValue(),r);
+            for(long id:ids){
+                var tag=byId.get(id);
+                check(tag!=null,"标签已停用或不存在，请重新选择");
+                tags.add(store.mapper.valueToTree(tag));
+                if("威胁类型".equals(tag.get("kind"))) hasThreat=true;
+            }
         }
         check(!publishing || (hasThreat && !sources.isEmpty()),"发布需要威胁类型和至少一个来源");
         return store.json(doc.toString());
@@ -132,21 +138,32 @@ class Publication {
             insert into revision(event_id,number,snapshot,note,restored_from,created_at)
             select id,?,?,?,?,updated_at from incident where id=?
             """,rev,d.toString(),note,restored,id);
-        if(first){
+        if(visible){
+            // 首次发布新增订阅通知；后续每次正式修订也同步给当前命中标签的订阅者：
+            // 新匹配的用户插入记录，已通知过的用户复用 (user_id,event_id) 唯一行重置为未读并置顶，不重复建行。
             db.update("""
-                insert into notice(user_id,event_id,matched)
-                select s.user_id,it.event_id,group_concat(t.name order by t.id separator '、')
+                insert into notice(user_id,event_id,matched,seen,created_at)
+                select s.user_id,it.event_id,group_concat(distinct t.name order by t.id separator '、'),0,now()
                 from incident_tag it join subscription s on s.tag_id=it.tag_id join tag t on t.id=s.tag_id
-                join app_user u on u.id=s.user_id where it.event_id=? and u.enabled and t.active group by s.user_id,it.event_id
+                join app_user u on u.id=s.user_id where it.event_id=? and u.enabled and t.active
+                group by s.user_id,it.event_id
+                on duplicate key update matched=values(matched),seen=0,created_at=now()
                 """,id);
         }
         store.audit(uid(),first?"发布事件":restored!=null?"恢复版本":visible?"修订事件":"保存草稿",id,note);
+        if(visible) cache.evictPublished();
         return Map.of("id",id,"revision",rev,"rowVersion",(int)row.get("row_version")+1);
+    }
+    @DeleteMapping("/{id}")
+    public void delete(@PathVariable long id,@RequestBody JsonNode data){
+        String reason=text(data,"reason",460,true);
+        adminOps.deleteEvent(id,reason);
     }
     @PostMapping("/{id}/{action:archive|reopen|merge}")
     public void transition(@PathVariable long id,@PathVariable String action,@RequestBody JsonNode data){
         var row=lock(id,data);
-        String reason=text(data,"reason",460,true);
+        String reason=text(data,"reason",460,false);
+        if(reason.isBlank()) reason="管理员操作";
         boolean reopen=action.equals("reopen");
         check((reopen?"ARCHIVED":"PUBLISHED").equals(row.get("status")),"当前状态不允许该操作");
         Long target=null;
@@ -167,6 +184,7 @@ class Publication {
             reason="合并至 #"+target+" "+reason;
         }
         db.update("update incident set status=?,merged_into=?,row_version=row_version+1 where id=?",reopen?"PUBLISHED":target==null?"ARCHIVED":"MERGED",target,id);
+        cache.evictPublished();
         store.audit(uid(),reopen?"恢复归档":target==null?"归档事件":"合并事件",id,reason);
     }
 }

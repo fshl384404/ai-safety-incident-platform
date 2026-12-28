@@ -10,6 +10,8 @@ import Me from './Me.vue'
 import Admin from './Admin.vue'
 import Editor from './Editor.vue'
 import Avatar from './Avatar.vue'
+import PromptHost from './PromptHost.vue'
+import ModerateModal from './ModerateModal.vue'
 const Stats=defineAsyncComponent(()=>import('./Stats.vue'))
 const area=computed(()=>path.value.split('/')[0])
 const id=computed(()=>path.value.split('/')[1])
@@ -29,13 +31,25 @@ async function login(){
   const next=state.afterLogin
   state.afterLogin=null;state.authHint='';state.auth=false
   msg('欢迎，'+state.user.nickname)
-  if(typeof next==='function')next()
+  if(typeof next==='function'){
+   try{await next()}catch(err){msg(err?.message||'登录后操作未完成，请重试')}
+  }
  }catch(e){authError.value=e.message}
  finally{busy.value=false}
 }
 let timer
-onMounted(()=>{init();timer=setInterval(()=>{if(state.user && !document.hidden)session().catch(()=>{})},20000)})
-onUnmounted(()=>clearInterval(timer))
+function syncWhenVisible(){if(state.user && !document.hidden)session().catch(()=>{})}
+onMounted(()=>{
+ init()
+ timer=setInterval(syncWhenVisible,60000)
+ document.addEventListener('visibilitychange',syncWhenVisible)
+})
+onUnmounted(()=>{clearInterval(timer);document.removeEventListener('visibilitychange',syncWhenVisible)})
+const baseTitle=computed(()=>{
+ if(area.value==='events'&&id.value)return '事件详情 - AI 安全事件通报平台'
+ return ({home:'事件通报',reports:'报告',posts:'社区',stats:'统计',me:'个人中心',admin:'管理后台'}[area.value]||'页面')+' - AI 安全事件通报平台'
+})
+watch([area,id,baseTitle],()=>{document.title=baseTitle.value},{immediate:true})
 </script>
 <template>
 <header><div class="wrap bar">
@@ -57,14 +71,19 @@ onUnmounted(()=>clearInterval(timer))
 <div v-if="error" class="empty">{{error}} <button @click="init">重新连接</button></div>
 <template v-else-if="ready">
 <Home v-if="area==='home'"/>
-<Detail v-else-if="area==='events'" :key="path" :id="id" :section="path.split('/')[2]" :version="path.split('/')[3]"/>
-<Reports v-else-if="area==='reports'" :key="path" :id="id"/>
+<Detail v-else-if="area==='events'" :key="'event-'+id" :id="id" :section="path.split('/')[2]" :version="path.split('/')[3]"/>
+<Reports v-else-if="area==='reports'" :id="id"/>
 <Community v-else-if="area==='posts'" :key="path" kind="POST" :id="id"/>
 <Stats v-else-if="area==='stats'" :key="area"/>
-<Editor :section="path.split('/')[2]" v-else-if="area==='admin' && state.user?.role==='ADMIN' && /^\d+$/.test(id||'')" :key="path" :id="id"/>
+<Editor :section="path.split('/')[2]" v-else-if="area==='admin' && state.user?.role==='ADMIN' && (id==='new' || /^\d+$/.test(id||''))" :key="path" :id="id"/>
 <Admin v-else-if="area==='admin' && state.user?.role==='ADMIN'" :key="path" :id="id"/>
-<Me v-else-if="area==='me'" :key="path" :path="path"/>
-<div v-else class="empty"><button v-if="!state.user" @click="state.auth=true">请登录后访问</button><a v-else href="/home">返回首页</a></div>
+<Me v-else-if="area==='me'" :path="path"/>
+<div v-else class="empty route-empty">
+ <template v-if="area==='admin' && state.user && state.user.role!=='ADMIN'"><h2>需要管理员权限</h2><p>当前账号没有访问管理后台的权限。</p></template>
+ <template v-else-if="!state.user && area==='admin'"><h2>请先登录管理员账号</h2><p>管理后台仅对管理员开放。</p><button class="primary" @click="state.auth=true">登录 / 注册</button></template>
+ <template v-else><h2>页面不存在或链接已失效</h2><p>请从事件首页继续浏览。</p></template>
+ <a href="/home">返回事件首页 →</a>
+</div>
 </template>
 </main>
 <footer class="wrap row apart"><span>AI 安全事件通报平台</span><span>部分事件改编自 <a href="https://incidentdatabase.ai/" target="_blank" rel="noreferrer">AI Incident Database</a> · <a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noreferrer">CC BY-SA 4.0</a></span></footer>
@@ -78,4 +97,11 @@ onUnmounted(()=>clearInterval(timer))
 <button type="button" class="link" @click="register=!register;authError=''">{{register?'已有账号，去登录':'创建账号'}}</button></form>
 </DialogContent></DialogPortal></DialogRoot>
 <div class="toast" v-if="state.toast" role="status">{{state.toast}}</div>
+<PromptHost/>
+<ModerateModal/>
 </template>
+<style scoped>
+.route-empty{flex-direction:column;gap:8px;padding:64px 20px}
+.route-empty h2{font-size:24px;color:#172540;margin:0}
+.route-empty p{color:#60708a;margin:0 0 8px}
+</style>

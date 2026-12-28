@@ -41,6 +41,52 @@ class SearchAssistantTest {
     }
 
     @Test
+    void chineseNarrativeSentenceExtractsKeywordsInsteadOfWholeSentence() {
+        var terms = SearchAssistant.localTerms("导航助手把车开进沟里");
+        assertTrue(terms.contains("导航助手"), "应提取核心领域词，实际：" + terms);
+        assertFalse(terms.contains("导航助手把车开进沟里"), "不应把整句作为单个检索词");
+        assertTrue(terms.size() <= 4);
+
+        var productTerms = SearchAssistant.localTerms("Copilot 泄露代码");
+        assertTrue(productTerms.contains("Copilot"));
+        assertTrue(productTerms.contains("泄露代码"));
+    }
+
+    @Test
+    void streamingModelCallEmitsTokensProgressivelyFromSseLines() throws Exception {
+        ObjectMapper mapper = new ObjectMapper();
+        HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/v1/chat/completions", exchange -> {
+            String sse = "data: {\"choices\":[{\"delta\":{\"content\":\"你要找的\"}}]}\n\n"
+                + "data: {\"choices\":[{\"delta\":{\"content\":\"可能是\"}}]}\n\n"
+                + "data: {\"choices\":[{\"delta\":{\"content\":\" #1369\"}}]}\n\n"
+                + "data: [DONE]\n\n";
+            byte[] body = sse.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+            exchange.getResponseHeaders().set("Content-Type", "text/event-stream");
+            exchange.sendResponseHeaders(200, body.length);
+            try (var output = exchange.getResponseBody()) {
+                for (byte b : body) {
+                    output.write(b);
+                    output.flush();
+                    try { Thread.sleep(2); } catch (InterruptedException ie) { Thread.currentThread().interrupt(); break; }
+                }
+            }
+        });
+        server.start();
+        try {
+            var assistant = new SearchAssistant(new JdbcTemplate(), mapper,
+                "http://127.0.0.1:" + server.getAddress().getPort() + "/v1", "qwen3.7-flash", "test-key");
+            var chunks = new java.util.ArrayList<String>();
+            String full = assistant.callModelStream("系统", "用户", new java.util.concurrent.atomic.AtomicBoolean(false), chunks::add);
+            assertEquals(3, chunks.size(), "SSE delta 应按分片回调而不是整段返回");
+            assertEquals("你要找的", chunks.get(0));
+            assertEquals("你要找的可能是 #1369", full);
+        } finally {
+            server.stop(0);
+        }
+    }
+
+    @Test
     void compatibleApiUsesConfiguredModelBearerKeyAndDisablesThinking() throws Exception {
         ObjectMapper mapper = new ObjectMapper();
         AtomicReference<String> requestBody = new AtomicReference<>();

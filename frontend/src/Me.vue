@@ -1,9 +1,10 @@
 <script setup>
 import {ref,computed,watch,onMounted} from 'vue'
-import {state,api,results,time,go,msg,session,facets,follow,requireLogin,kinds} from './api'
+import {state,api,results,time,go,msg,session,logout as logoutSession,facets,follow,requireLogin,kinds} from './api'
 import Pages from './Pages.vue'
 import Avatar from './Avatar.vue'
 import {AVATARS} from './avatars'
+import {promptDialog,confirmDialog} from './ui'
 
 const props=defineProps(['path'])
 const sub=computed(()=>props.path.split('/')[1]||'')
@@ -23,8 +24,14 @@ watch([sub,()=>state.user?.id],()=>{if(sub.value==='')loadOverview()},{immediate
 // ---------- 通知 ----------
 const noticePage=ref(1)
 const {data:noticeData,error:noticeError,pending:noticePending,load:loadNotices}=results(()=>sub.value==='notices'?'notices?page='+noticePage.value:'')
-async function readNotice(id,eventId){
- try{await api('notices/'+id,{});await session();if(eventId)go('events/'+eventId);else await loadNotices()}catch(e){msg(e.message)}
+async function readNotice(n){
+ try{
+  await api('notices/'+n.id,n.source==='MSG'?{type:'MSG'}:{})
+  await session()
+  const link=n.link||(n.eventId?'/events/'+n.eventId:null)
+  if(link)go(link)
+  else await Promise.all([loadOverview(),loadNotices()])
+ }catch(e){msg(e.message)}
 }
 async function readAll(){
  if(!state.user?.unread)return
@@ -59,7 +66,7 @@ async function unfavorite(item){
  try{await api('me/favorites/'+item.id,{saved:false},'PUT');await loadLib();msg('已取消收藏')}catch(e){msg(e.message)}
 }
 async function clearHistory(){
- if(!confirm('确定清空最近浏览记录？'))return
+ if(!await confirmDialog({title:'清空浏览记录',message:'确定清空全部最近浏览记录吗？这只会清除你的浏览历史，不影响已收藏的事件。',confirmText:'清空记录',danger:true}))return
  try{await api('me/history/clear',{});await loadLib();msg('浏览记录已清空')}catch(e){msg(e.message)}
 }
 
@@ -67,20 +74,24 @@ async function clearHistory(){
 const nickname=ref(state.user?.nickname||''),avatar=ref(state.user?.avatar||''),password=ref({})
 watch(()=>state.user?.nickname,v=>nickname.value=v||'')
 watch(()=>state.user?.avatar,v=>avatar.value=v||'')
+const profileBusy=ref(false),passwordBusy=ref(false)
 async function saveProfile(){
- try{await api('me',{nickname:nickname.value,avatar:avatar.value||null},'PATCH');await session();msg('个人资料已保存')}catch(e){msg(e.message)}
+ if(profileBusy.value)return
+ profileBusy.value=true
+ try{await api('me',{nickname:nickname.value,avatar:avatar.value||null},'PATCH');await session();msg('个人资料已保存')}catch(e){msg(e.message)}finally{profileBusy.value=false}
 }
 async function savePassword(){
- try{await api('me',{old:password.value.old,password:password.value.password},'PATCH');password.value={};await session();go('home');state.auth=true;msg('密码已更新，请重新登录')}catch(e){msg(e.message)}
+ if(passwordBusy.value)return
+ passwordBusy.value=true
+ try{await api('me',{old:password.value.old,password:password.value.password},'PATCH');password.value={};await session();go('home');state.auth=true;msg('密码已更新，请重新登录')}catch(e){msg(e.message)}finally{passwordBusy.value=false}
 }
 async function deactivate(){
- const typed=prompt('注销后无法恢复，个人通知、订阅、收藏与浏览记录会被清除；已发布的帖子、评论与报告会保留并显示为「已注销用户」。\n\n请输入用户名「'+state.user.username+'」确认注销：')
+ const typed=await promptDialog({title:'注销账户',message:'注销后不可恢复。',label:'用户名',rawCompare:true,maxLength:60})
  if(typed===null)return
- if(typed.trim()!==state.user.username){msg('用户名不匹配，未执行注销');return}
  try{await api('me',{},'DELETE');await session();go('home');msg('账户已注销')}catch(e){msg(e.message)}
 }
 async function logout(){
- try{await api('auth/logout',{});await session();go('home');msg('已退出登录')}catch(e){msg(e.message)}
+ try{await logoutSession();go('home');msg('已退出登录')}catch(e){msg(e.message)}
 }
 </script>
 
@@ -98,7 +109,7 @@ async function logout(){
    <div>
     <span class="eyebrow">Personal Center · 个人中心</span>
     <h1>{{state.user.nickname}}</h1>
-    <p><b>{{state.user.email}}</b> · 用户名 {{state.user.username}}</p>
+    <p><b>{{state.user.email}}</b><template v-if="state.user.nickname!==state.user.username"> · 用户名 {{state.user.username}}</template></p>
    </div>
   </div>
  </div>
@@ -112,12 +123,12 @@ async function logout(){
  <section v-if="sub===''" class="wb">
   <p v-if="overviewError" class="empty">{{overviewError}} <button @click="loadOverview">重试</button></p>
   <div v-else class="wb-grid">
-   <section class="mod notices" aria-label="未读通知">
+   <section class="mod notices" :class="{'has-unread':(overview?.unread??0)>0}" aria-label="未读通知">
     <div class="mod-head"><h3>未读通知</h3><a class="more" href="/me/notices">查看通知 →</a></div>
     <div class="mod-num"><b>{{overview?.unread??0}}</b><span>条未读</span></div>
-    <p class="mod-latest" v-if="overview?.latestNotice"><b>{{time(overview.latestNotice.createdAt)}}</b> · {{overview.latestNotice.title}}</p>
+    <p class="mod-latest" v-if="overview?.latestNotice"><b>{{time(overview.latestNotice.createdAt)}}</b> · <button type="button" class="link latest-link" @click="readNotice(overview.latestNotice)">{{overview.latestNotice.title}}</button></p>
     <p class="mod-latest" v-else>暂时没有未读通知</p>
-    <div class="mod-foot" v-if="overview?.latestNotice"><span>命中标签</span><span class="chip">{{overview.latestNotice.matched}}</span></div>
+    <div class="mod-foot" v-if="overview?.latestNotice"><span>{{overview.latestNotice.source==='MSG'?'通知类型':'命中标签'}}</span><span class="chip">{{overview.latestNotice.matched}}</span></div>
    </section>
 
    <section class="mod reports" aria-label="我的报告">
@@ -167,10 +178,10 @@ async function logout(){
   <div class="page-head"><h2>站内通知 <small>{{state.user.unread}} 条未读</small></h2><button class="ghost" :disabled="!state.user.unread" @click="readAll">全部标为已读</button></div>
   <Pages v-bind="{data:noticeData,error:noticeError,pending:noticePending}" @page="noticePage=$event" @retry="loadNotices">
    <template #empty>还没有通知。<a href="/me/subscriptions">订阅标签</a></template>
-   <article class="row-card notice-row" :class="{unseen:!n.seen}" v-for="n in noticeData.items" :key="n.id">
+   <article class="row-card notice-row" :class="{unseen:!n.seen}" v-for="n in noticeData.items" :key="(n.source||'EVENT')+'-'+n.id">
     <span class="n-state">{{n.seen?'已读':'● 未读'}}</span>
-    <div class="rc-main"><h3><button class="link" @click="readNotice(n.id,n.eventId)">{{n.title}}</button></h3><p>命中标签 · {{n.matched}}</p><small>{{time(n.createdAt)}}</small></div>
-    <button v-if="!n.seen" class="ghost sm" @click="readNotice(n.id)">标为已读</button>
+    <div class="rc-main"><h3><button class="link" @click="readNotice(n)">{{n.title}}</button></h3><p v-if="n.source==='MSG'"><span class="msg-kind" :class="{bcast:n.matched==='管理员广播'}">{{n.matched}}</span></p><p v-else>命中标签 · {{n.matched}}</p><p v-if="n.body" class="msg-body">{{n.body}}</p><small>{{time(n.createdAt)}}</small></div>
+    <button v-if="!n.seen" class="ghost sm" @click="readNotice({...n,link:null,eventId:null})">标为已读</button>
    </article>
   </Pages>
  </section>
@@ -288,13 +299,13 @@ async function logout(){
       </button>
      </div>
     </div>
-    <button class="primary">保存资料</button>
+    <button class="primary" :disabled="profileBusy">{{profileBusy?'保存中…':'保存资料'}}</button>
    </form>
    <form @submit.prevent="savePassword">
     <h3>账号安全</h3>
     <label>当前密码<input v-model="password.old" type="password" required autocomplete="current-password"></label>
     <label>新密码<input v-model="password.password" type="password" required minlength="8" autocomplete="new-password"></label>
-    <button class="primary">修改密码</button>
+    <button class="primary" :disabled="passwordBusy">{{passwordBusy?'提交中…':'修改密码'}}</button>
    </form>
   </div>
   <div class="danger-zone">
@@ -338,17 +349,23 @@ async function logout(){
 .mod-foot{display:flex;align-items:center;gap:10px;margin-top:auto;padding-top:14px;font-size:12.5px;color:#8a99b1}
 .mod-foot a{color:#3158e8;font-weight:600;white-space:nowrap}
 .mod-foot .dot{width:3px;height:3px;border-radius:50%;background:#c3cde0}
-.notices{grid-column:span 7;background:#101c3a;border-color:#101c3a;color:#fff;position:relative;overflow:hidden}
-.notices:before{content:"";position:absolute;right:-80px;top:-120px;width:300px;height:300px;border-radius:50%;background:radial-gradient(circle at 40% 40%,#3b66ff55,transparent 65%);animation:glow 8s ease-in-out infinite alternate}
-.notices>*{position:relative}
-.notices .mod-head h3{color:#fff}
-.notices .mod-head .more{color:#b9c8ff}
-.notices .mod-num b{color:#fff}
-.notices .mod-num span{color:#9fb0d4}
-.notices .mod-latest{color:#c3cfea}
-.notices .mod-latest b{color:#fff}
-.notices .mod-foot{color:#8ea0c8}
-.chip{display:inline-flex;align-items:center;padding:2px 8px;border-radius:5px;background:#ffffff1c;color:#dbe4ff;font-size:11.5px;font-weight:550}
+.notices{grid-column:span 7;background:#fff;border-color:#e1e8f2;position:relative;overflow:hidden}
+.notices .mod-head h3{color:#172540}
+.notices .mod-num span{color:#7b8aa3}
+.notices .mod-foot{color:#8a99b1}
+.chip{display:inline-flex;align-items:center;padding:2px 8px;border-radius:5px;background:#eef3ff;color:#3158e8;font-size:11.5px;font-weight:550}
+/* 仅在存在未读通知时切换为深蓝高亮，避免未读为 0 时深色大卡压过其他模块。 */
+.notices.has-unread{background:#101c3a;border-color:#101c3a;color:#fff}
+.notices.has-unread:before{content:"";position:absolute;right:-80px;top:-120px;width:300px;height:300px;border-radius:50%;background:radial-gradient(circle at 40% 40%,#3b66ff55,transparent 65%);animation:glow 8s ease-in-out infinite alternate}
+.notices.has-unread>*{position:relative}
+.notices.has-unread .mod-head h3{color:#fff}
+.notices.has-unread .mod-head .more{color:#b9c8ff}
+.notices.has-unread .mod-num b{color:#fff}
+.notices.has-unread .mod-num span{color:#9fb0d4}
+.notices.has-unread .mod-latest{color:#c3cfea}
+.notices.has-unread .mod-latest b{color:#fff}
+.notices.has-unread .mod-foot{color:#8ea0c8}
+.notices.has-unread .chip{background:#ffffff1c;color:#dbe4ff}
 .reports{grid-column:span 5}
 .activity{grid-column:span 7}
 .subs{grid-column:span 5}
@@ -393,6 +410,13 @@ async function logout(){
 .notice-row.unseen .n-state{color:#3158e8;font-weight:650}
 .notice-row .link{padding:0;font-size:15px;font-weight:650;color:#172540;text-align:left}
 .notice-row .link:hover{color:#3158e8}
+.msg-kind{display:inline-block;padding:2px 8px;border-radius:6px;background:#eef3ff;color:#2445c4;font-size:11.5px;font-weight:650}
+.msg-kind.bcast{background:#fff3e6;color:#a15c11}
+.msg-body{white-space:pre-line;color:#344564;font-size:13.5px;line-height:1.65;margin:4px 0 6px}
+.latest-link{display:inline;padding:0;font-size:inherit;font-weight:400;text-align:left;vertical-align:baseline;color:inherit}
+.notices.has-unread .latest-link{color:#fff}
+.notices:not(.has-unread) .latest-link{color:#25334b}
+.latest-link:hover{text-decoration:underline}
 
 /* 订阅 */
 .sub-tools{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:18px}
@@ -440,5 +464,5 @@ async function logout(){
  .row-card{animation:rise .38s var(--ease) backwards}
  @keyframes rise{from{opacity:0;transform:translateY(10px)}}
 }
-@media(prefers-reduced-motion:reduce){.notices:before{animation:none}}
+@media(prefers-reduced-motion:reduce){.notices.has-unread:before{animation:none}}
 </style>

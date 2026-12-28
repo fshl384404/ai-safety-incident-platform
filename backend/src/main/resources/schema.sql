@@ -38,7 +38,7 @@ CREATE TABLE IF NOT EXISTS contribution (
  title VARCHAR(250) NOT NULL, body TEXT NOT NULL, url VARCHAR(1500), state VARCHAR(20) DEFAULT '待审核',
  answer TEXT, visibility VARCHAR(12) NOT NULL DEFAULT 'VISIBLE', created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
  FOREIGN KEY(author) REFERENCES app_user(id), FOREIGN KEY(event_id) REFERENCES incident(id), FOREIGN KEY(post_id) REFERENCES contribution(id),
- INDEX(kind,visibility,id), INDEX(post_id), INDEX(event_id)
+ INDEX(kind,visibility,id), INDEX(post_id), INDEX(event_id), INDEX idx_author_kind_vis (author,kind,visibility,id)
 );
 CREATE TABLE IF NOT EXISTS report_event (
  report_id BIGINT, event_id BIGINT, PRIMARY KEY(report_id,event_id), FOREIGN KEY(report_id) REFERENCES contribution(id),
@@ -48,6 +48,11 @@ CREATE TABLE IF NOT EXISTS complaint (
  id BIGINT AUTO_INCREMENT PRIMARY KEY, user_id BIGINT NOT NULL, target BIGINT NOT NULL, reason VARCHAR(500) NOT NULL,
  result VARCHAR(500), created_at DATETIME DEFAULT CURRENT_TIMESTAMP, FOREIGN KEY(user_id) REFERENCES app_user(id),
  FOREIGN KEY(target) REFERENCES contribution(id)
+);
+CREATE TABLE IF NOT EXISTS user_message (
+ id BIGINT AUTO_INCREMENT PRIMARY KEY, user_id BIGINT NOT NULL, kind VARCHAR(24) NOT NULL DEFAULT 'SYSTEM',
+ title VARCHAR(250) NOT NULL, body TEXT NOT NULL, link VARCHAR(500) NULL, seen BOOLEAN NOT NULL DEFAULT FALSE,
+ created_at DATETIME DEFAULT CURRENT_TIMESTAMP, INDEX(user_id,seen,id), FOREIGN KEY(user_id) REFERENCES app_user(id)
 );
 CREATE TABLE IF NOT EXISTS audit (
  id BIGINT AUTO_INCREMENT PRIMARY KEY, actor BIGINT NOT NULL, action VARCHAR(80) NOT NULL, target BIGINT NOT NULL,
@@ -62,4 +67,8 @@ CREATE TABLE IF NOT EXISTS view_history (
  user_id BIGINT NOT NULL, event_id BIGINT NOT NULL, viewed_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
  PRIMARY KEY(user_id,event_id), INDEX(user_id,viewed_at),
  FOREIGN KEY(user_id) REFERENCES app_user(id), FOREIGN KEY(event_id) REFERENCES incident(id)
+);
+
+CREATE TABLE IF NOT EXISTS app_meta (
+ meta_key VARCHAR(64) PRIMARY KEY, meta_value VARCHAR(255) NOT NULL
 );

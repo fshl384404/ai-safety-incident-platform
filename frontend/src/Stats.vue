@@ -12,9 +12,9 @@ const metrics={totalEvents:'公开事件',totalTags:'在用标签',totalSources:
 const groups={years:'事件发生年份',threats:'威胁类型',vendors:'供应商 · 前十',models:'模型 · 前十'}
 const data=ref(null),error=ref(''),elements={},charts=[]
 function browse(key,row){
- const filter=key==='years'?{year:row.label}:key==='threats'?{threatTagId:row.id}:{tagId:row.id}
+ const filter=key==='years'?{year:String(row.label)}:key==='threats'?{threatTagId:String(row.id)}:{tagId:String(row.id)}
  sessionStorage.setItem('catalog',JSON.stringify(filter))
- go('home')
+ go('home?'+new URLSearchParams(filter).toString())
 }
 const colors=['#284fff','#098681','#7056cc','#e29c32','#dc6672','#398fc1','#7b9a42','#a56a9e','#5c789e','#bd7548','#668a9a','#ae9d45','#8e75ba','#3a977d']
 function draw(el,key,rows){

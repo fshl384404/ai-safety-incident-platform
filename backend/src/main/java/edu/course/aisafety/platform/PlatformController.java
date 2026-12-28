@@ -14,17 +14,12 @@ import static edu.course.aisafety.platform.Sessions.uid;
 class PlatformController {
     private final Store store;
     private final JdbcTemplate db;
-    PlatformController(Store store){this.store=store;db=store.db;}
+    private final PlatformCache cache;
+    PlatformController(Store store,PlatformCache cache){this.store=store;db=store.db;this.cache=cache;}
 
     @GetMapping("/tags")
     Object facets(){
-        return Map.of("items",db.queryForList("""
-            select t.id,t.name,t.kind,t.active,count(i.id) total from tag t
-            left join incident_tag it on it.tag_id=t.id
-            left join incident i on i.id=it.event_id and i.status='PUBLISHED'
-            group by t.id having t.active or total>0 order by total desc,t.id
-            """),"years",db.queryForList("select distinct year(occurred_on) y from incident where status='PUBLISHED' and occurred_on is not null order by y desc",Integer.class),
-            "total",store.count("select count(*) from incident where status='PUBLISHED'"));
+        return cache.facets();
     }
 
     @GetMapping({"/events","/admin/events"})
@@ -34,7 +29,7 @@ class PlatformController {
         String sql="select id,coalesce(nullif(json_unquote(document->'$.titleZh'),''),title) title,"+
             "coalesce(nullif(json_unquote(document->'$.summaryZh'),''),summary) summary,"+
             "occurred_on occurredOn,published_at publishedAt,updated_at updatedAt,revision,status,"+
-            "json_extract(document,'$.tags') tags,json_unquote(document->'$.precision') datePrecision,json_length(document,'$.sources') sourceCount "+
+            "json_extract(document,'$.tags') tags,json_unquote(document->'$.precision') datePrecision,json_length(document,'$.sources') sourceCount,json_extract(document,'$.sources') sources "+
             "from incident i where 1=1";
         var params=new ArrayList<Object>();
         String status=admin?filters.getOrDefault("status",""):"PUBLISHED";
@@ -79,7 +74,12 @@ class PlatformController {
         };
         var result=store.list(sql+"published_at desc,id desc",params,page,size);
         var items=(List<Map<String,Object>>)result.get("items");
-        for(var item:items) item.put("tags",store.json("{\"tags\":"+item.get("tags")+"}").get("tags"));
+        for(var item:items){
+            try{
+                item.put("tags",store.mapper.readTree(String.valueOf(item.get("tags"))));
+                item.put("sources",store.mapper.readTree(String.valueOf(item.get("sources"))));
+            }catch(Exception e){item.put("tags",List.of());item.put("sources",List.of());}
+        }
         return result;
     }
 
@@ -87,13 +87,6 @@ class PlatformController {
     Object detail(@PathVariable long id){
         var detail=event(id,false);
         var document=(JsonNode)detail.get("document");
-        for(var reading:db.queryForList("select url,source,title,kind,body from event_reading where event_id=?",id)){
-            for(JsonNode source:document.path("sources")) if(reading.get("url").equals(source.path("url").asText())) {
-                detail.put("reading",reading);
-                break;
-            }
-            if(detail.containsKey("reading")) break;
-        }
         detail.put("reports",db.queryForList("select c.id,c.title,c.state,c.created_at createdAt,left(c.body,140) excerpt from report_event r join contribution c on c.id=r.report_id where r.event_id=? and c.kind='REPORT' and c.visibility='VISIBLE' order by c.id desc",id));
         Long viewer=Sessions.currentUid();
         detail.put("favorited",viewer!=null && store.count("select count(*) from favorite where user_id=? and event_id=?",viewer,id)>0);
@@ -193,28 +186,8 @@ class PlatformController {
     }
 
     @GetMapping("/statistics")
-    @Transactional(readOnly=true)
     Object statistics(){
-        var overview=db.queryForMap("""
-            select count(*) totalEvents,coalesce(sum(json_length(document,'$.sources')),0) totalSources
-            from incident where status='PUBLISHED'
-            """);
-        var tags=db.queryForList("""
-            select t.id,t.kind,t.name label,count(*) total
-            from incident i join incident_tag it on it.event_id=i.id join tag t on t.id=it.tag_id
-            where i.status='PUBLISHED' and t.active
-            group by t.id order by total desc,t.name,t.id
-            """);
-        overview.put("totalTags",tags.size());
-        overview.put("withReading",store.count("select count(distinct event_id) from event_reading r join incident i on i.id=r.event_id where i.status='PUBLISHED'"));
-        var years=db.queryForList("""
-            select year(occurred_on) label,count(*) total from incident where status='PUBLISHED' and occurred_on is not null
-            group by year(occurred_on) order by label
-            """);
-        return Map.of("overview",overview,"years",years,
-            "threats",tags.stream().filter(t->"威胁类型".equals(t.get("kind"))).toList(),
-            "vendors",tags.stream().filter(t->"供应商".equals(t.get("kind"))).limit(10).toList(),
-            "models",tags.stream().filter(t->"模型".equals(t.get("kind"))).limit(10).toList());
+        return cache.statistics();
     }
     Map<String,Object> event(long id,boolean admin){
         var row=db.queryForMap("select id,document,published_at publishedAt,updated_at updatedAt,revision,status,seed_id seedId"+
@@ -244,9 +217,26 @@ class PlatformController {
     }
     @GetMapping("/notices")
     Object notices(@RequestParam(defaultValue="1") int page){
-        return store.list("select n.id,coalesce(nullif(json_unquote(i.document->'$.titleZh'),''),i.title) title,n.event_id eventId,n.matched,n.seen,n.created_at createdAt from notice n join incident i on i.id=n.event_id where n.user_id=? and i.status='PUBLISHED' order by n.id desc",List.of(uid()),page,20);
+        return store.list("""
+            select * from (
+              select n.id id,'EVENT' source,coalesce(nullif(json_unquote(i.document->'$.titleZh'),''),i.title) title,
+                '' body,n.matched matched,concat('/events/',n.event_id) link,n.event_id eventId,n.seen seen,n.created_at createdAt
+              from notice n join incident i on i.id=n.event_id where n.user_id=? and i.status='PUBLISHED'
+              union all
+              select m.id id,'MSG' source,m.title title,m.body body,
+                case m.kind when 'BROADCAST' then '管理员广播' else '处理通知' end matched,m.link link,null eventId,m.seen seen,m.created_at createdAt
+              from user_message m where m.user_id=?
+            ) merged order by createdAt desc,source desc,id desc
+            """,List.of(uid(),uid()),page,20);
     }
     @PostMapping("/notices/{id}")
-    void read(@PathVariable long id){db.update("update notice set seen=1 where user_id=? and (id=? or ?=0)",uid(),id,id);}
+    void read(@PathVariable long id,@RequestBody(required=false) JsonNode data){
+        boolean msg=data!=null && "MSG".equals(data.path("type").asText());
+        if(id==0){
+            db.update("update notice set seen=1 where user_id=?",uid());
+            db.update("update user_message set seen=1 where user_id=?",uid());
+        }else if(msg) db.update("update user_message set seen=1 where user_id=? and id=?",uid(),id);
+        else db.update("update notice set seen=1 where user_id=? and id=?",uid(),id);
+    }
 }
 

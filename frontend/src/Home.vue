@@ -1,13 +1,29 @@
 <script setup>
-import {reactive,ref,computed,watch,onMounted,onBeforeUnmount,nextTick} from 'vue'
-import {state,results,date,kinds,facets,time,api} from './api'
+import {reactive,ref,computed,watch,toRef,onMounted,onBeforeUnmount,nextTick} from 'vue'
+import {state,results,date,kinds,time,api,session,search,debounced} from './api'
 import Spotlight from './Spotlight.vue'
 import EventArt from './EventArt.vue'
 import Pages from './Pages.vue'
 const defaults={keyword:'',year:'',threatTagId:'',tagId:'',from:'',to:'',sort:'published'}
-const f=reactive({...defaults,...JSON.parse(sessionStorage.getItem('catalog')||'{}')})
-const page=ref(1),advanced=ref(false)
-const assistantData=ref(null),assistantQuery=ref(''),assistantError=ref(''),assistantBusy=ref(false)
+const filterKeys=Object.keys(defaults)
+function parseUrlFilters(s){
+ const q=new URLSearchParams(s),out={...defaults}
+ for(const k of filterKeys)if(q.has(k))out[k]=q.get(k)
+ const pg=Number(q.get('page')||1)
+ return {filters:out,page:Number.isInteger(pg)&&pg>0?pg:1}
+}
+function buildQuery(obj,pg){
+ const p=new URLSearchParams()
+ for(const k of filterKeys){const v=obj[k];if(v!==undefined&&v!==''&&!(k==='sort'&&v==='published'))p.set(k,v)}
+ if(pg>1)p.set('page',String(pg))
+ return p.toString()
+}
+const initialQuery=location.search?parseUrlFilters(location.search):null
+const savedCatalog=(()=>{try{return JSON.parse(sessionStorage.getItem('catalog')||'{}')}catch{return {}}})()
+const f=reactive(initialQuery?initialQuery.filters:{...defaults,...savedCatalog})
+const page=ref(initialQuery?initialQuery.page:1),advanced=ref(false)
+const assistantData=ref(null),assistantQuery=ref(''),assistantError=ref(''),assistantBusy=ref(false),assistantStreaming=ref(false)
+let assistantCtl=null
 const threats=computed(()=>state.facets.items.filter(t=>t.kind==='威胁类型'))
 const activeFilters=computed(()=>[
  f.keyword&&{key:'keyword',label:`搜索：${f.keyword}`},
@@ -16,19 +32,104 @@ const activeFilters=computed(()=>[
  f.tagId&&{key:'tagId',label:state.facets.items.find(t=>t.id===Number(f.tagId))?.name||'标签'},
  f.from&&{key:'from',label:`发布自 ${f.from}`},f.to&&{key:'to',label:`发布至 ${f.to}`}
 ].filter(Boolean))
+function syncUrl(){
+ const qs=buildQuery(f,page.value),url='/home'+(qs?'?'+qs:'')
+ if(location.pathname+location.search!==url)history.replaceState({},'',url)
+ if(search.value!==location.search)search.value=location.search
+}
+const keywordQuery=debounced(toRef(f,'keyword'),280)
 watch(f,()=>{
- page.value=1
  sessionStorage.setItem('catalog',JSON.stringify(f))
  if(f.keyword!==assistantQuery.value)assistantData.value=null
-},{flush:'sync'})
-const {data,pending,error,load}=results(()=> 'events?'+new URLSearchParams({...f,page:page.value,size:10}))
+ syncUrl()
+})
+// 仅非关键词筛选立即重置页码；关键词在防抖停顿后再重置并请求，避免边打字边连发请求。
+watch(()=>[f.year,f.threatTagId,f.tagId,f.from,f.to,f.sort],()=>{page.value=1})
+watch(keywordQuery,()=>{page.value=1})
+watch(page,syncUrl)
+watch(()=>state.userEpoch,()=>{Object.assign(f,defaults);page.value=1;assistantData.value=null;sessionStorage.removeItem('catalog')})
+watch(search,s=>{
+ const norm=s.replace(/^\?/,'')
+ if(norm===buildQuery(f,page.value))return
+ const parsed=parseUrlFilters(s)
+ Object.assign(f,parsed.filters)
+ page.value=parsed.page
+})
+
+const {data,pending,error,load}=results(()=> 'events?'+new URLSearchParams({...f,keyword:keywordQuery.value,page:page.value,size:10}))
+const expandedTags=ref(new Set())
+function shownTags(e){return expandedTags.value.has(e.id)?e.tags:(e.tags||[]).slice(0,4)}
+function toggleTags(id){
+ const next=new Set(expandedTags.value)
+ if(next.has(id))next.delete(id);else next.add(id)
+ expandedTags.value=next
+}
+async function postStream(url,body,signal){
+ const call=()=>fetch('/api/'+url,{method:'POST',headers:{'Content-Type':'application/json','X-CSRF-TOKEN':state.csrf},body:JSON.stringify(body),signal})
+ let res=await call()
+ if(res.status===403){await session();res=await call()}
+ if(res.status===404||res.status===405){return {fallback:true}}
+ if(!res.ok){
+  let message='AI 搜索暂不可用，请稍后重试'
+  try{const err=await res.json();if(err?.message)message=err.message}catch{/* keep default */}
+  throw Error(message)
+ }
+ return {res}
+}
+function consumeSseBlock(block){
+ let name='message',raw=''
+ for(const line of block.split(/\r?\n/)){
+  if(line.startsWith('event:'))name=line.slice(6).trim()
+  else if(line.startsWith('data:'))raw+=(raw?'\n':'')+line.slice(5).replace(/^ /,'')
+ }
+ if(!raw)return
+ const payload=JSON.parse(raw)
+ if(name==='meta'){
+  assistantData.value={...payload,summary:'',aiAvailable:false,summaryGenerated:false}
+ }else if(name==='delta'&&assistantData.value){
+  assistantStreaming.value=true
+  assistantData.value={...assistantData.value,summary:(assistantData.value.summary||'')+payload.text}
+ }else if(name==='done'){
+  assistantStreaming.value=false
+  assistantData.value={...(assistantData.value||{events:[],keywords:[]}),summary:payload.summary||'',aiAvailable:!!payload.aiAvailable,summaryGenerated:!!payload.summaryGenerated}
+ }
+}
 async function runAssistant(){
  const query=f.keyword.trim()
  if(!query){assistantError.value='先描述你想找的事件';assistantData.value=null;return}
- assistantQuery.value=query;assistantBusy.value=true;assistantError.value='';assistantData.value=null
- try{assistantData.value=await api('search-assistant',{query})}
- catch(e){assistantError.value=e.message}
- finally{assistantBusy.value=false}
+ if(assistantBusy.value)return
+ assistantCtl?.abort()
+ const ctl=new AbortController();assistantCtl=ctl
+ assistantQuery.value=query;assistantBusy.value=true;assistantStreaming.value=false;assistantError.value='';assistantData.value={events:[],keywords:[],summary:''}
+ try{
+  const {res,fallback}=await postStream('search-assistant/stream',{query},ctl.signal)
+  if(fallback){
+   assistantData.value=await api('search-assistant',{query})
+   return
+  }
+  if(!res.ok||!res.body)throw Error('AI 搜索服务暂不可用')
+  const reader=res.body.getReader(),decoder=new TextDecoder('utf-8')
+  let buffer=''
+  while(true){
+   const {value,done}=await reader.read()
+   if(done)break
+   buffer+=decoder.decode(value,{stream:true})
+   let m
+   while((m=buffer.match(/\r?\n\r?\n/))){
+    const block=buffer.slice(0,m.index)
+    buffer=buffer.slice(m.index+m[0].length)
+    if(block.trim())consumeSseBlock(block)
+   }
+  }
+  buffer+=decoder.decode()
+  if(buffer.trim())consumeSseBlock(buffer)
+ }catch(e){
+  if(e.name==='AbortError')return
+  if(assistantData.value?.events?.length)assistantError.value=e.message
+  else{assistantError.value=e.message;assistantData.value=null}
+ }finally{
+  if(assistantCtl===ctl){assistantBusy.value=false;assistantStreaming.value=false}
+ }
 }
 function plainSummary(s){
  return String(s||'').replace(/\r\n?/g,'\n').replace(/```[a-zA-Z0-9]*/g,'')
@@ -67,7 +168,6 @@ watch(data,value=>{
  if(browsing.value)chooseCover(value)
 })
 onMounted(async()=>{
- facets()
  if(!browsing.value){
   try{
    const latest=await api('events?sort=published&page=1&size=10')
@@ -79,7 +179,7 @@ onMounted(async()=>{
   }catch{/* Filtered results remain available without the cover. */}
  }
 })
-onBeforeUnmount(()=>alive=false)
+onBeforeUnmount(()=>{alive=false;assistantCtl?.abort()})
 </script>
 <template>
 <Spotlight v-if="featured.length" :key="featured.map(e=>e.id).join(',')" :items="featured"/>
@@ -95,9 +195,10 @@ onBeforeUnmount(()=>alive=false)
  </div>
  <section v-if="assistantError" class="assistant-error" role="status">{{assistantError}}</section>
  <section v-if="assistantData" class="assistant-results" aria-live="polite">
-  <header class="assistant-heading"><div><span class="eyebrow">AI 搜索助手</span><h3>关于“{{assistantQuery}}”</h3></div><button class="link" @click="assistantData=null">收起</button></header>
-  <p class="assistant-summary">{{plainSummary(assistantData.summary)}}</p>
-  <p v-if="!assistantData.aiAvailable||!assistantData.summaryGenerated" class="assistant-note">{{assistantData.aiAvailable?'AI 摘要暂不可用，以下为数据库检索结果。':'以下为数据库关键词检索结果。'}}</p>
+  <header class="assistant-heading"><div><span class="eyebrow">AI 搜索助手 · 流式生成</span><h3>关于“{{assistantQuery}}”</h3></div><button class="link" @click="assistantCtl?.abort();assistantBusy=false;assistantStreaming=false;assistantData=null">收起</button></header>
+  <p v-if="assistantData.keywords?.length" class="assistant-keywords">本地检索词：{{assistantData.keywords.join('、')}} <span v-if="assistantBusy&&!assistantStreaming">· 已召回 {{assistantData.events.length}} 条候选，正在生成 AI 总结…</span></p>
+  <p class="assistant-summary" :class="{streaming:assistantStreaming}"><template v-if="assistantData.summary">{{plainSummary(assistantData.summary)}}</template><span v-else class="muted">正在分析候选事件…</span></p>
+  <p v-if="!assistantBusy&&(!assistantData.aiAvailable||!assistantData.summaryGenerated)" class="assistant-note">{{assistantData.aiAvailable?'AI 摘要暂不可用，以下为数据库检索结果。':'以下为数据库关键词检索结果。'}}</p>
   <div v-if="!assistantData.events.length" class="assistant-empty">没有找到匹配事件，可以换一个产品名称、年份或事件特征。</div>
   <article v-for="event in assistantData.events" :key="event.id" class="assistant-event">
    <div class="assistant-event-main">
@@ -134,7 +235,7 @@ onBeforeUnmount(()=>alive=false)
 
 <a :href="'/events/'+e.id" class="thumb" tabindex="-1" aria-hidden="true"><EventArt :id="e.id" :tags="e.tags"/></a>
 <div><h3><a :href="'/events/'+e.id"><template v-for="(part,i) in highlight(e.title)" :key="i"><mark v-if="part.match">{{part.text}}</mark><template v-else>{{part.text}}</template></template></a></h3><p><template v-for="(part,i) in highlight(e.summary)" :key="i"><mark v-if="part.match">{{part.text}}</mark><template v-else>{{part.text}}</template></template></p>
-<div class="row meta"><button class="pill" v-for="t in e.tags" :key="t.id" :class="{blue:t.kind==='威胁类型'}" @click="f[t.kind==='威胁类型'?'threatTagId':'tagId']=t.id">{{t.name}}</button>
+<div class="row meta"><button class="pill" v-for="t in shownTags(e)" :key="t.id" :class="{blue:t.kind==='威胁类型'}" :title="t.kind+'：'+t.name" @click="f[t.kind==='威胁类型'?'threatTagId':'tagId']=t.id">{{t.name}}</button><button v-if="(e.tags||[]).length>4" type="button" class="pill more-tags" :aria-expanded="expandedTags.has(e.id)" @click="toggleTags(e.id)">{{expandedTags.has(e.id)?'收起':'+'+(e.tags.length-4)}}</button>
 
 </div></div>
 <div class="event-dates">
@@ -147,3 +248,11 @@ onBeforeUnmount(()=>alive=false)
 </Pages>
 </section>
 </template>
+<style scoped>
+.assistant-keywords{margin:12px 0 0;font-size:12px;color:#6b7c98}
+.assistant-summary .muted{color:#8593aa}
+.assistant-summary.streaming::after{content:'▍';display:inline-block;margin-left:3px;color:#4268ef;animation:cursorBlink 1s steps(1) infinite}
+@keyframes cursorBlink{50%{opacity:0}}
+.more-tags{background:#f7f9fc;color:#6a7d99;border:1px dashed #cfd9e8}
+.more-tags:hover{background:#eef3ff;color:#2445c4}
+</style>

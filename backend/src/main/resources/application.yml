@@ -1,6 +1,7 @@
 server:
   port: 8080
   address: ${SERVER_ADDRESS:127.0.0.1}
+  forward-headers-strategy: framework
   servlet:
     session:
       cookie:
