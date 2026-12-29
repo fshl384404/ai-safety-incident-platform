@@ -12,9 +12,10 @@ function parseUrlFilters(s){
  const pg=Number(q.get('page')||1)
  return {filters:out,page:Number.isInteger(pg)&&pg>0?pg:1}
 }
-function buildQuery(obj,pg){
+function buildQuery(obj,pg,tl=false){
  const p=new URLSearchParams()
  for(const k of filterKeys){const v=obj[k];if(v!==undefined&&v!==''&&!(k==='sort'&&v==='published'))p.set(k,v)}
+ if(tl)p.set('view','timeline')
  if(pg>1)p.set('page',String(pg))
  return p.toString()
 }
@@ -22,6 +23,22 @@ const initialQuery=location.search?parseUrlFilters(location.search):null
 const savedCatalog=(()=>{try{return JSON.parse(sessionStorage.getItem('catalog')||'{}')}catch{return {}}})()
 const f=reactive(initialQuery?initialQuery.filters:{...defaults,...savedCatalog})
 const page=ref(initialQuery?initialQuery.page:1),advanced=ref(false)
+const isTl=ref(new URLSearchParams(location.search).get('view')==='timeline')
+const prevListSort=ref('published'),tlOpenId=ref(null)
+if(isTl.value&&!['occurred','occurredAsc'].includes(f.sort))f.sort='occurred'
+function setView(tl){
+ if(isTl.value===tl)return
+ if(tl){
+  if(!['occurred','occurredAsc'].includes(f.sort)){prevListSort.value=f.sort;f.sort='occurred'}
+  isTl.value=true
+ }else{
+  isTl.value=false
+  f.sort=prevListSort.value
+ }
+ tlOpenId.value=null
+ page.value=1
+ syncUrl()
+}
 const assistantData=ref(null),assistantQuery=ref(''),assistantError=ref(''),assistantBusy=ref(false),assistantStreaming=ref(false)
 let assistantCtl=null
 const threats=computed(()=>state.facets.items.filter(t=>t.kind==='威胁类型'))
@@ -33,7 +50,7 @@ const activeFilters=computed(()=>[
  f.from&&{key:'from',label:`发布自 ${f.from}`},f.to&&{key:'to',label:`发布至 ${f.to}`}
 ].filter(Boolean))
 function syncUrl(){
- const qs=buildQuery(f,page.value),url='/home'+(qs?'?'+qs:'')
+ const qs=buildQuery(f,page.value,isTl.value),url='/home'+(qs?'?'+qs:'')
  if(location.pathname+location.search!==url)history.replaceState({},'',url)
  if(search.value!==location.search)search.value=location.search
 }
@@ -47,16 +64,34 @@ watch(f,()=>{
 watch(()=>[f.year,f.threatTagId,f.tagId,f.from,f.to,f.sort],()=>{page.value=1})
 watch(keywordQuery,()=>{page.value=1})
 watch(page,syncUrl)
-watch(()=>state.userEpoch,()=>{Object.assign(f,defaults);page.value=1;assistantData.value=null;sessionStorage.removeItem('catalog')})
+watch(()=>state.userEpoch,()=>{Object.assign(f,defaults);if(isTl.value)f.sort='occurred';page.value=1;assistantData.value=null;sessionStorage.removeItem('catalog')})
 watch(search,s=>{
  const norm=s.replace(/^\?/,'')
- if(norm===buildQuery(f,page.value))return
+ if(norm===buildQuery(f,page.value,isTl.value))return
  const parsed=parseUrlFilters(s)
+ isTl.value=new URLSearchParams(s).get('view')==='timeline'
  Object.assign(f,parsed.filters)
+ if(isTl.value&&!['occurred','occurredAsc'].includes(f.sort))f.sort='occurred'
  page.value=parsed.page
 })
 
-const {data,pending,error,load}=results(()=> 'events?'+new URLSearchParams({...f,keyword:keywordQuery.value,page:page.value,size:10}))
+const {data,pending,error,load}=results(()=> 'events?'+new URLSearchParams({...f,keyword:keywordQuery.value,page:page.value,size:isTl.value?20:10}))
+const tlDays=computed(()=>{
+ const groups=[],byDate=new Map()
+ for(const e of (data.value.items||[])){
+  const d=e.occurredOn||''
+  if(!byDate.has(d)){const g={date:d,items:[]};byDate.set(d,g);groups.push(g)}
+  byDate.get(d).items.push(e)
+ }
+ return groups
+})
+const activeTlId=computed(()=>data.value.items.some(e=>e.id===tlOpenId.value)?tlOpenId.value:(data.value.items[0]?.id??-1))
+function toggleTlItem(id){tlOpenId.value=activeTlId.value===id?-1:id}
+function tlMiniTags(e){
+ const threat=(e.tags||[]).filter(t=>t.kind==='威胁类型').slice(0,1)
+ const other=(e.tags||[]).filter(t=>t.kind!=='威胁类型').slice(0,1)
+ return [...threat,...other]
+}
 const expandedTags=ref(new Set())
 function shownTags(e){return expandedTags.value.has(e.id)?e.tags:(e.tags||[]).slice(0,4)}
 function toggleTags(id){
@@ -138,7 +173,7 @@ function plainSummary(s){
   .replace(/\[([^\]]+)\]\([^)]*\)/g,'$1').replace(/\*\*|__|`|~~/g,'')
   .replace(/(?<!\w)[*_](?!\w)/g,'').replace(/[ \t]{2,}/g,' ').replace(/\n{3,}/g,'\n\n').trim()
 }
-function reset(){Object.assign(f,defaults);page.value=1}
+function reset(){Object.assign(f,defaults);if(isTl.value)f.sort='occurred';page.value=1}
 function turn(n){page.value=n;document.querySelector('#catalog').scrollIntoView()}
 function highlight(value){
  const text=String(value||''),query=f.keyword.trim()
@@ -185,9 +220,13 @@ onBeforeUnmount(()=>{alive=false;assistantCtl?.abort()})
 <Spotlight v-if="featured.length" :key="featured.map(e=>e.id).join(',')" :items="featured"/>
 <section id="catalog" class="wrap">
  <div class="filters catalog-head">
-  <h2>{{assistantData?'AI 搜索结果':activeFilters.length?'筛选结果':f.sort==='published'?'最新事件':'事件'}} <small v-if="!assistantData" aria-live="polite">{{data.total}} 条</small></h2>
+  <h2>{{assistantData?'AI 搜索结果':isTl?'时间线':activeFilters.length?'筛选结果':f.sort==='published'?'最新事件':'事件'}} <small v-if="!assistantData" aria-live="polite">{{data.total}} 条</small></h2>
   <input type="search" class="search" v-model.trim="f.keyword" aria-label="搜索事件" placeholder="搜索事件，或描述你记得的事件特征" @keydown.enter.prevent="runAssistant">
   <button class="assistant-search" type="button" :disabled="assistantBusy" @click="runAssistant">{{assistantBusy?'正在查找…':'AI 搜索助手'}}</button>
+  <div class="view-seg" role="tablist" aria-label="浏览方式">
+   <button type="button" role="tab" :aria-selected="!isTl" :class="{on:!isTl}" @click="setView(false)">列表</button>
+   <button type="button" role="tab" :aria-selected="isTl" :class="{on:isTl}" @click="setView(true)">时间线</button>
+  </div>
   <button class="refine" :aria-expanded="advanced" aria-controls="options" @click="advanced=!advanced">
    <svg width="17" height="17" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" fill="none" aria-hidden="true"><path d="M2 7h5m4 0h11M2 17h11m4 0h5"/><circle cx="9" cy="7" r="2"/><circle cx="15" cy="17" r="2"/></svg>筛选与排序
   </button>
@@ -217,20 +256,40 @@ onBeforeUnmount(()=>{alive=false;assistantCtl?.abort()})
  </section>
  <div v-show="advanced" id="options" class="panel">
   <div class="filters">
-   <select v-model="f.sort" aria-label="排序"><option value="published">最新发布</option><option value="occurred">最近发生</option><option value="updated">最近更新</option><option value="relevance">相关度</option></select>
+   <select v-if="!isTl" v-model="f.sort" aria-label="排序"><option value="published">最新发布</option><option value="occurred">最近发生</option><option value="updated">最近更新</option><option value="relevance">相关度</option></select>
+   <select v-else v-model="f.sort" aria-label="排序"><option value="occurred">从新到旧</option><option value="occurredAsc">从早到晚</option></select>
    <select v-model="f.year" aria-label="发生年份"><option value="">发生年份</option><option v-for="y in state.facets.years" :key="y">{{y}}</option></select>
 <select v-model="f.threatTagId" aria-label="威胁类型"><option value="">威胁类型</option><option v-for="t in threats" :key="t.id" :value="t.id">{{t.name}}</option></select>
 <select v-model="f.tagId" aria-label="其他标签"><option value="">其他标签</option><optgroup v-for="k in kinds().filter(k=>k!=='威胁类型')" :key="k" :label="k"><option v-for="t in state.facets.items.filter(t=>t.kind===k)" :key="t.id" :value="t.id">{{t.name}}</option></optgroup></select>
 
    <button class="link" @click="reset">重置</button>
   </div>
-  <div class="row range"><label>发布起日<input type="date" v-model="f.from"></label><label>发布止日<input type="date" v-model="f.to"></label></div>
+  <div v-if="!isTl" class="row range"><label>发布起日<input type="date" v-model="f.from"></label><label>发布止日<input type="date" v-model="f.to"></label></div>
 
   <div class="row"><small>热门标签</small><button class="pill" v-for="t in state.facets.items.filter(t=>t.kind!=='威胁类型'&&t.total).slice(0,9)" :key="t.id" @click="f.tagId=t.id">{{t.name}}</button></div>
  </div>
 <div v-if="activeFilters.length&&!assistantData" class="active-filters"><small>当前筛选</small><button v-for="filter in activeFilters" :key="filter.key" type="button" @click="f[filter.key]=''">{{filter.label}} ×</button><button type="button" class="clear-filters" @click="reset">清除全部</button></div>
 <Pages v-if="!assistantData" v-bind="{data,error,pending}" @retry="load" @page="turn">
 <template #empty>没有符合条件的事件 <button @click="reset">清除筛选</button></template>
+<div v-if="isTl" class="tl-board">
+ <div class="tl-day" v-for="g in tlDays" :key="g.date||'none'">
+  <div class="tl-tick"><b>{{g.date?g.date.slice(8,10):'—'}}</b><small>{{g.date?g.date.slice(0,7).replace('-','.'):'未注明'}}</small></div>
+  <div class="tl-pin"><i></i></div>
+  <div class="tl-evs">
+   <div class="tl-ev" :class="{open:activeTlId===e.id}" v-for="e in g.items" :key="e.id">
+    <button type="button" class="tl-ev-head" :aria-expanded="activeTlId===e.id" @click="toggleTlItem(e.id)">
+     <span class="tl-ev-title"><template v-for="(part,i) in highlight(e.title)" :key="i"><mark v-if="part.match">{{part.text}}</mark><template v-else>{{part.text}}</template></template></span>
+     <span class="tl-ev-meta"><span v-for="t in tlMiniTags(e)" :key="t.id" class="tl-pill" :class="{blue:t.kind==='威胁类型'}">{{t.name}}</span><span class="src">{{e.sourceCount}} 来源</span><svg class="tl-chev" width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="m3.5 6 4.5 4.5L12.5 6"/></svg></span>
+    </button>
+    <div class="tl-ev-body" v-show="activeTlId===e.id">
+     <p>{{e.summary}}</p>
+     <div class="tl-ev-foot"><span v-for="t in shownTags(e)" :key="t.id" class="pill" :class="{blue:t.kind==='威胁类型'}">{{t.name}}</span><a class="go" :href="'/events/'+e.id">阅读通报 →</a></div>
+    </div>
+   </div>
+  </div>
+ </div>
+</div>
+<template v-else>
 <article class="event-row" v-for="e in data.items" :key="e.id">
 
 <a :href="'/events/'+e.id" class="thumb" tabindex="-1" aria-hidden="true"><EventArt :id="e.id" :tags="e.tags"/></a>
@@ -245,6 +304,7 @@ onBeforeUnmount(()=>{alive=false;assistantCtl?.abort()})
 </div>
 <a :href="'/events/'+e.id" class="round" aria-label="阅读通报">↗</a>
 </article>
+</template>
 </Pages>
 </section>
 </template>
@@ -255,4 +315,44 @@ onBeforeUnmount(()=>{alive=false;assistantCtl?.abort()})
 @keyframes cursorBlink{50%{opacity:0}}
 .more-tags{background:#f7f9fc;color:#6a7d99;border:1px dashed #cfd9e8}
 .more-tags:hover{background:#eef3ff;color:#2445c4}
+.view-seg{display:inline-flex;align-items:center;border:1px solid #d7dfed;background:#fff;border-radius:24px;padding:3px;gap:2px;flex-shrink:0}
+.view-seg button{border:0;background:transparent;border-radius:20px;padding:5px 14px;font-size:13px;color:var(--muted);line-height:1.5}
+.view-seg button:hover:not(.on){background:#f3f6fd}
+.view-seg button.on{background:var(--blue,#284fff);color:#fff;font-weight:600}
+.tl-board{border-top:1px solid var(--line);padding-top:14px}
+.tl-day{display:grid;grid-template-columns:84px 28px minmax(0,1fr);align-items:start;position:relative}
+.tl-day::before{content:'';position:absolute;left:97px;top:20px;bottom:0;width:2px;background:var(--line)}
+.tl-day:last-child::before{bottom:auto;height:26px}
+.tl-tick{padding-top:11px;line-height:1.15}
+.tl-tick b{display:block;color:var(--blue,#284fff);font:600 22px/1.1 "Segoe UI",sans-serif;letter-spacing:-.4px;font-variant-numeric:tabular-nums}
+.tl-tick small{display:block;margin-top:4px;font-size:11.5px;color:var(--muted);font-variant-numeric:tabular-nums}
+.tl-pin{position:relative;display:flex;justify-content:center;padding-top:15px}
+.tl-pin i{width:10px;height:10px;border-radius:50%;background:var(--blue,#284fff);box-shadow:0 0 0 4px #e9efff;z-index:1}
+.tl-evs{padding:2px 0 12px 8px;border-bottom:1px solid #10193214}
+.tl-day:last-child .tl-evs{border-bottom:0;padding-bottom:4px}
+.tl-ev{border-radius:10px;margin-bottom:2px;transition:background .15s}
+.tl-ev.open{background:var(--ice,#f5f8ff)}
+.tl-ev-head{display:flex;align-items:center;gap:12px;width:100%;border:0;background:none;text-align:left;padding:9px 12px;border-radius:10px;cursor:pointer;font:inherit}
+.tl-ev-head:hover{background:var(--ice,#f5f8ff)}
+.tl-ev.open .tl-ev-head:hover{background:transparent}
+.tl-ev-title{flex:1;min-width:0;font-size:15px;font-weight:600;color:var(--ink);line-height:1.45;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tl-ev-head:hover .tl-ev-title,.tl-ev.open .tl-ev-title{color:var(--blue,#284fff)}
+.tl-ev-meta{display:flex;align-items:center;gap:8px;flex-shrink:0}
+.tl-ev-meta .src{font-size:12px;color:var(--muted);white-space:nowrap}
+.tl-chev{color:var(--muted);transition:transform .2s}
+.tl-ev.open .tl-chev{transform:rotate(180deg)}
+.tl-ev-body{padding:0 12px 12px}
+.tl-ev-body p{margin:0 0 10px;font-size:13.5px;line-height:1.65;color:#3d4d69;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.tl-ev-foot{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.tl-ev-foot .go{margin-left:auto;font-size:13px;font-weight:600;color:var(--blue,#284fff)}
+.tl-pill{font-size:11.5px;color:#53647e;background:#edf1f7;padding:2px 8px;border-radius:5px;line-height:1.6;white-space:nowrap}
+.tl-pill.blue{background:#e9efff;color:#254bcf}
+@media(max-width:760px){
+ .tl-day{grid-template-columns:56px 20px minmax(0,1fr)}
+ .tl-day::before{left:65px}
+ .tl-tick b{font-size:18px}
+ .tl-tick small{font-size:10px}
+ .tl-ev-meta .tl-pill{display:none}
+ .tl-ev-title{white-space:normal}
+}
 </style>

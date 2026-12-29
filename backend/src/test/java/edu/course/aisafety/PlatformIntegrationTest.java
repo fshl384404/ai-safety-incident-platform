@@ -160,6 +160,15 @@ class PlatformIntegrationTest {
         guest.request(get("/api/"+detail+"/related"),null,404);
     }
 
+    @Test void eventSortSupportsChronologicalAscAndDesc() throws Exception {
+        var guest=new Client();
+        var desc=guest.read("events?size=20&sort=occurred").path("items");
+        var asc=guest.read("events?size=20&sort=occurredAsc").path("items");
+        assertTrue(desc.size()>2 && asc.size()>2);
+        for(int i=1;i<desc.size();i++) assertTrue(desc.get(i-1).path("occurredOn").asText().compareTo(desc.get(i).path("occurredOn").asText())>=0, "从新到旧应按发生日期降序");
+        for(int i=1;i<asc.size();i++) assertTrue(asc.get(i-1).path("occurredOn").asText().compareTo(asc.get(i).path("occurredOn").asText())<=0, "从早到晚应按发生日期升序");
+    }
+
     @Test void publicStatisticsMatchCatalog() throws Exception {
         var guest=new Client();
         var stats=guest.read("statistics");

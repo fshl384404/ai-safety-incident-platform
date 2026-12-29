@@ -46,10 +46,6 @@ class DemoDataInitializer implements CommandLineRunner {
         if(!eventsDone) setMeta("seed_events_done");
         community.removeDuplicateDemoComments();
         events.applyTranslations();
-        if(!metaDone("timeline_backfill_done")){
-            events.backfillSourceTimelines();
-            setMeta("timeline_backfill_done");
-        }
         cache.evictPublished();
     }
 

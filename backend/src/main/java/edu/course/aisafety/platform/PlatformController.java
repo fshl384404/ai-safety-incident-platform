@@ -68,6 +68,7 @@ class PlatformController {
         sql+=" order by ";
         sql+=switch(filters.getOrDefault("sort",admin?"updated":"published")){
             case "occurred" -> "occurred_on desc,";
+            case "occurredAsc" -> "occurred_on asc,";
             case "updated" -> "updated_at desc,";
             case "relevance" -> {params.add(keyword); yield "(locate(?,coalesce(nullif(json_unquote(document->'$.titleZh'),''),title))>0) desc,";}
             default -> "";

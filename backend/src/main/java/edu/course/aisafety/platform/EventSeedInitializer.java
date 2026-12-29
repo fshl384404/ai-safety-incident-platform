@@ -4,8 +4,6 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.stereotype.Component;
-import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Map;
@@ -95,37 +93,6 @@ class EventSeedInitializer {
                 insert into revision(event_id,number,snapshot,note,created_at)
                 select id,revision,document,?,updated_at from incident where id=?
                 """,hasEdit?"补充公开资料":"补充标签",row.get("id"));
-        }
-    }
-
-    /** 从已有公开来源的报道日期与标题生成时间线，只填充仍为空的非单来源事件，不改版本号、不触发通知。 */
-    void backfillSourceTimelines(){
-        var rows=store.db.queryForList("""
-            select id,document from incident
-            where status='PUBLISHED' and json_length(document,'$.timeline')=0 and json_length(document,'$.sources')>=2
-            """);
-        var datePattern=java.util.regex.Pattern.compile("^\\d{4}-\\d{2}-\\d{2}$");
-        for(var row:rows){
-            var document=store.json(row.get("document"));
-            var nodes=new ArrayList<com.fasterxml.jackson.databind.node.ObjectNode>();
-            for(JsonNode source:document.path("sources")){
-                String date=source.path("date").asText("");
-                if(!datePattern.matcher(date).matches()) continue;
-                String name=source.path("name").asText("来源");
-                String title=source.path("title").asText("").strip();
-                if(title.isEmpty()) title=name+" 报道";
-                if(title.length()>240) title=title.substring(0,240);
-                nodes.add(store.mapper.createObjectNode()
-                    .put("date",date).put("precision","日").put("title",title)
-                    .put("body","来源："+name).put("url",source.path("url").asText("")));
-            }
-            if(nodes.size()<2) continue;
-            nodes.sort(Comparator.comparing(n->n.path("date").asText("")));
-            var timeline=store.mapper.createArrayNode();
-            for(var node:nodes) timeline.add(node);
-            ((ObjectNode)document).set("timeline",timeline);
-            store.db.update("update incident set document=? where id=? and json_length(document,'$.timeline')=0",
-                document.toString(),row.get("id"));
         }
     }
 
