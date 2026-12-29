@@ -1,4 +1,5 @@
 <script setup>
+import { useBroadcasts } from './useBroadcasts'
 import {ref,computed,watch,onMounted} from 'vue'
 import {DialogRoot,DialogPortal,DialogOverlay,DialogContent,DialogTitle,DialogClose} from 'reka-ui'
 import {api,go,msg,results,facets,time,kinds,debounced,contentHref,session} from './api'
@@ -40,7 +41,6 @@ const gridCols=computed(()=>({
  flags:'minmax(0,1fr) 88px 232px',users:'minmax(0,1fr) 90px 86px 124px',tags:'minmax(0,1fr) 126px 86px 184px',
  audit:'minmax(0,1fr) 110px 128px'
 }[tab.value]||'minmax(0,1fr)'))
-const isLastColOps=computed(()=>true)
 
 const {data,error,pending,load}=results(()=>{
  if(tab.value==='broadcast')return ''
@@ -50,13 +50,11 @@ const {data,error,pending,load}=results(()=>{
  return base+new URLSearchParams(params)
 })
 watch([tab,status,q],()=>{page.value=1},{flush:'sync'})
-watch(tab,t=>{if(t==='broadcast')loadBroadcasts()})
-onMounted(()=>{refresh();if(tab.value==='broadcast')loadBroadcasts()})
+onMounted(refresh)
 async function refresh(){try{stats.value=await api('admin/stats')}catch{/* 统计失败不影响列表 */}}
 function changeTab(t){
  tab.value=t;status.value='';qInput.value='';page.value=1;flashId.value=0
  if(location.search)history.replaceState({},'','/admin/'+t)
- if(t==='broadcast')loadBroadcasts()
 }
 async function reloadAll(){await Promise.all([load(),refresh()])}
 
@@ -119,18 +117,7 @@ async function saveTag(){
  try{await api('admin/manage/tags/'+tagForm.value.id,{name:tagForm.value.name,kind:tagForm.value.kind,active:tagForm.value.active});tagDlg.value=false;msg('已保存');await reloadAll();facets()}catch(e){msg(e.message)}finally{busy.value=false}
 }
 
-// 广播
-const bcast=ref({title:'',body:''}),bcastList=ref([]),bcastBusy=ref(false)
-async function loadBroadcasts(){try{bcastList.value=await api('admin/broadcasts')}catch{/* 忽略 */}}
-async function sendBroadcast(){
- if(bcastBusy.value||!bcast.value.title.trim()||!bcast.value.body.trim())return
- if(!await confirmDialog({title:'发送广播',message:'发送给全部启用用户？',confirmText:'发送'}))return
- bcastBusy.value=true
- try{
-  await api('admin/broadcast',bcast.value)
-  bcast.value={title:'',body:''};msg('已发送');await loadBroadcasts()
- }catch(e){msg(e.message)}finally{bcastBusy.value=false}
-}
+const { bcast, bcastList, bcastBusy, sendBroadcast } = useBroadcasts(tab)
 
 // 原文精确位置
 function itemHref(r){return contentHref(r.kind,r.id,r.postId,r.eventId)}

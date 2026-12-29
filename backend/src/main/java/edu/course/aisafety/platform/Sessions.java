@@ -2,18 +2,13 @@ package edu.course.aisafety.platform;
 
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.fasterxml.jackson.databind.JsonNode;
-import jakarta.servlet.*;
 import jakarta.servlet.http.*;
-import org.springframework.context.annotation.Bean;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.http.*;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
-import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.context.*;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
-import org.springframework.security.web.SecurityFilterChain;
-import org.springframework.security.web.authentication.AnonymousAuthenticationFilter;
 import org.springframework.security.web.csrf.CsrfToken;
 import org.springframework.security.web.context.HttpSessionSecurityContextRepository;
 import org.springframework.transaction.annotation.Transactional;
@@ -30,10 +25,7 @@ class Sessions {
     private final Store store;
     private final StringRedisTemplate redis;
     static final BCryptPasswordEncoder bcrypt=new BCryptPasswordEncoder();
-    private record FlagEntry(boolean enabled,int generation,long expiresAt){}
-    private static final Map<Long,FlagEntry> flagCache=new java.util.concurrent.ConcurrentHashMap<>();
     private final Map<String,long[]> localAuthBuckets=new java.util.concurrent.ConcurrentHashMap<>();
-    static void clearUserCache(){flagCache.clear();}
     record Identity(long id,int generation){}
     static long uid(){return ((Identity)SecurityContextHolder.getContext().getAuthentication().getPrincipal()).id();}
     /** 当前登录用户编号；未登录（匿名访问）时返回 null，供公开接口判断身份。 */
@@ -43,43 +35,6 @@ class Sessions {
         return null;
     }
     Sessions(AccountMapper users,Store store,StringRedisTemplate redis){this.users=users;this.store=store;this.redis=redis;}
-
-    @Bean
-    SecurityFilterChain security(HttpSecurity http) throws Exception {
-        Filter validateSession=(request,response,chain)->{
-            // 静态页面与资源无需会话有效性查库；仅对 /api 校验，并用 5 秒短缓存减少突发重复查询。
-            if(request instanceof HttpServletRequest req && req.getRequestURI().startsWith("/api")){
-                var context=SecurityContextHolder.getContext();
-                var a=context.getAuthentication();
-                if(a!=null && a.getPrincipal() instanceof Identity who) {
-                    long now=System.currentTimeMillis();
-                    FlagEntry cached=flagCache.get(who.id());
-                    if(cached==null || cached.expiresAt()<now){
-                        var user=users.selectById(who.id());
-                        cached=new FlagEntry(user!=null && user.enabled,user!=null?user.generation:-1,now+5_000L);
-                        flagCache.put(who.id(),cached);
-                    }
-                    if(!cached.enabled() || cached.generation()!=who.generation()){
-                        var expired=SecurityContextHolder.createEmptyContext();
-                        SecurityContextHolder.setContext(expired);
-                        new HttpSessionSecurityContextRepository().saveContext(expired,req,(HttpServletResponse)response);
-                        var session=req.getSession(false);
-                        if(session!=null) session.invalidate();
-                    }
-                }
-            }
-            chain.doFilter(request,response);
-        };
-        return http.addFilterBefore(validateSession,AnonymousAuthenticationFilter.class)
-            .authorizeHttpRequests(r->r.requestMatchers("/api/admin/**").hasRole("ADMIN")
-                .requestMatchers("/api/auth/**","/error").permitAll()
-                .requestMatchers(HttpMethod.POST,"/api/search-assistant","/api/search-assistant/stream").permitAll()
-                .requestMatchers(HttpMethod.GET,"/api/events/**","/api/tags","/api/health","/api/feed/**","/api/session","/api/statistics").permitAll()
-                .requestMatchers("/api/**").authenticated().anyRequest().permitAll())
-            .exceptionHandling(e->e.authenticationEntryPoint((q,s,x)->s.setStatus(401))
-                .accessDeniedHandler((q,s,x)->s.setStatus(403)))
-            .logout(l->l.disable()).requestCache(c->c.disable()).build();
-    }
 
     @GetMapping("/session")
     Object session(CsrfToken token,java.security.Principal p){
@@ -153,6 +108,7 @@ class Sessions {
         if(!data.path("password").asText("").isEmpty()){
             check(bcrypt.matches(data.path("old").asText(),users.selectById(uid()).passwordHash),"原密码不正确");
             store.db.update("update app_user set password_hash=?,generation=generation+1 where id=?",bcrypt.encode(password(data)),uid());
+            SessionSecurity.clearUserCache();
             logout(request);
             return;
         }
@@ -180,8 +136,7 @@ class Sessions {
         store.db.update("delete from subscription where user_id=?",who);
         store.db.update("delete from favorite where user_id=?",who);
         store.db.update("delete from view_history where user_id=?",who);
+        SessionSecurity.clearUserCache();
         logout(request);
     }
 }
-
-

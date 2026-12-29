@@ -134,7 +134,7 @@ class AdminOps {
         db.update("delete from audit where actor=?", targetId);
         int deleted = db.update("delete from app_user where id=?", targetId);
         check(deleted == 1, "删除用户失败");
-        Sessions.clearUserCache();
+        SessionSecurity.clearUserCache();
         store.audit(actor, "删除用户", targetId, user.get("username") + " / " + reason);
     }
 

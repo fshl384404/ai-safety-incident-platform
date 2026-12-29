@@ -1,10 +1,11 @@
 <script setup>
 import {ref,computed,watch,onMounted} from 'vue'
-import {state,api,results,time,go,msg,session,logout as logoutSession,facets,follow,requireLogin,kinds} from './api'
+import {state,api,results,time,go,msg,session,facets,follow,requireLogin,kinds} from './api'
 import Pages from './Pages.vue'
 import Avatar from './Avatar.vue'
 import {AVATARS} from './avatars'
-import {promptDialog,confirmDialog} from './ui'
+import { useAccountSettings } from './useAccountSettings'
+import {confirmDialog} from './ui'
 
 const props=defineProps(['path'])
 const sub=computed(()=>props.path.split('/')[1]||'')
@@ -70,29 +71,10 @@ async function clearHistory(){
  try{await api('me/history/clear',{});await loadLib();msg('浏览记录已清空')}catch(e){msg(e.message)}
 }
 
-// ---------- 账号设置 ----------
-const nickname=ref(state.user?.nickname||''),avatar=ref(state.user?.avatar||''),password=ref({})
-watch(()=>state.user?.nickname,v=>nickname.value=v||'')
-watch(()=>state.user?.avatar,v=>avatar.value=v||'')
-const profileBusy=ref(false),passwordBusy=ref(false)
-async function saveProfile(){
- if(profileBusy.value)return
- profileBusy.value=true
- try{await api('me',{nickname:nickname.value,avatar:avatar.value||null},'PATCH');await session();msg('个人资料已保存')}catch(e){msg(e.message)}finally{profileBusy.value=false}
-}
-async function savePassword(){
- if(passwordBusy.value)return
- passwordBusy.value=true
- try{await api('me',{old:password.value.old,password:password.value.password},'PATCH');password.value={};await session();go('home');state.auth=true;msg('密码已更新，请重新登录')}catch(e){msg(e.message)}finally{passwordBusy.value=false}
-}
-async function deactivate(){
- const typed=await promptDialog({title:'注销账户',message:'注销后不可恢复。',label:'用户名',rawCompare:true,maxLength:60})
- if(typed===null)return
- try{await api('me',{},'DELETE');await session();go('home');msg('账户已注销')}catch(e){msg(e.message)}
-}
-async function logout(){
- try{await logoutSession();go('home');msg('已退出登录')}catch(e){msg(e.message)}
-}
+const {
+  nickname, avatar, password, profileBusy, passwordBusy,
+  saveProfile, savePassword, deactivate, logout
+} = useAccountSettings()
 </script>
 
 <template>
