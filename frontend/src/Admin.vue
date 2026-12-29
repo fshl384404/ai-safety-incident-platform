@@ -93,6 +93,12 @@ async function transitionEvent(row,action){
   await api('admin/events/'+row.id+'/'+action,{rowVersion:fresh.rowVersion})
  },action==='archive'?'已归档':'已恢复')
 }
+function publishDraft(row){
+ act(async()=>{
+  const fresh=await api('admin/events/'+row.id)
+  await api('admin/events/'+row.id+'/publish',{rowVersion:fresh.rowVersion})
+ },'已发布')
+}
 async function deleteEvent(row){
  if(!await confirmDialog({title:'删除事件',message:'删除后不可恢复。',confirmText:'删除',danger:true}))return
  act(()=>api('admin/events/'+row.id,{reason:'管理员删除'},'DELETE'),'已删除')
@@ -246,6 +252,7 @@ function kindShort(k){return k==='REPORT'?'报告':k==='POST'?'帖子':'评论'}
         <div class="c-st"><span class="badge" :class="evBadge(r.status).cls"><i></i>{{evBadge(r.status).text}}</span></div>
         <div class="c-ops">
          <a class="btn" :href="'/admin/'+r.id">编辑</a>
+         <button v-if="r.status==='DRAFT'" type="button" class="btn" :disabled="busy" @click="publishDraft(r)">发布</button>
          <button v-if="r.status==='PUBLISHED'" type="button" class="btn" :disabled="busy" @click="transitionEvent(r,'archive')">归档</button>
          <button v-if="r.status==='ARCHIVED'" type="button" class="btn" :disabled="busy" @click="transitionEvent(r,'reopen')">恢复</button>
          <button type="button" class="btn btn-del" :disabled="busy" @click="deleteEvent(r)">删除</button>

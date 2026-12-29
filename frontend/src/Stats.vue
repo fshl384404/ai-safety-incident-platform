@@ -8,7 +8,7 @@ import {SVGRenderer} from 'echarts/renderers'
 import {api,go} from './api'
 
 use([BarChart,LineChart,PieChart,GridComponent,TooltipComponent,SVGRenderer])
-const metrics={totalEvents:'公开事件',totalTags:'在用标签',totalSources:'来源链接',withReading:'含来源报道的事件'}
+const metrics={totalEvents:'事件',totalTags:'在用标签',totalSources:'来源链接',avgSources:'平均来源数'}
 const groups={years:'事件发生年份',threats:'威胁类型',vendors:'供应商 · 前十',models:'模型 · 前十'}
 const data=ref(null),error=ref(''),elements={},charts=[]
 function browse(key,row){
@@ -74,7 +74,7 @@ onBeforeUnmount(()=>{window.removeEventListener('resize',resize);dispose()})
  <div v-else-if="!data" class="empty">正在加载统计…</div>
  <template v-else>
   <div class="stats-overview">
-   <div v-for="(name,key) in metrics" :key="key"><small>{{name}}</small><b>{{data.overview[key].toLocaleString('zh-CN')}}</b></div>
+   <div v-for="(name,key) in metrics" :key="key"><small>{{name}}</small><b>{{key==='avgSources'?Number(data.overview[key]).toFixed(2):data.overview[key].toLocaleString('zh-CN')}}</b></div>
   </div>
   <div class="chart-grid">
    <article v-for="(name,key) in groups" :key="key" class="chart-card">

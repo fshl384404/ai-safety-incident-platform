@@ -35,7 +35,6 @@ class DemoDataInitializer implements CommandLineRunner {
         boolean eventsDone=metaDone("seed_events_done");
         if(!eventsDone && freshDb){
             events.importMissingEvents();
-            events.importReadings();
         }
         if(!metaDone("community_seed_done")){
             if(freshDb || store.count("select count(*) from contribution")==0){
@@ -47,6 +46,10 @@ class DemoDataInitializer implements CommandLineRunner {
         if(!eventsDone) setMeta("seed_events_done");
         community.removeDuplicateDemoComments();
         events.applyTranslations();
+        if(!metaDone("timeline_backfill_done")){
+            events.backfillSourceTimelines();
+            setMeta("timeline_backfill_done");
+        }
         cache.evictPublished();
     }
 
@@ -57,8 +60,9 @@ class DemoDataInitializer implements CommandLineRunner {
         store.db.update("insert ignore into app_meta(meta_key,meta_value) values(?,'1')",key);
     }
 
-    /** 兼容旧库：补头像列、删除已废弃的帖子分类列与历史标签值（标签仅属于事件）。 */
+    /** 兼容旧库：补头像列、删除已废弃的帖子分类列与历史标签值（标签仅属于事件）、清理废弃的报道正文表。 */
     private void ensureColumns(){
+        store.db.execute("drop table if exists event_reading");
         long avatar=store.count("select count(*) from information_schema.columns where table_schema=database() and table_name='app_user' and column_name='avatar'");
         if(avatar==0) store.db.execute("alter table app_user add column avatar varchar(20) null");
         long cat=store.count("select count(*) from information_schema.columns where table_schema=database() and table_name='contribution' and column_name='category'");

@@ -54,8 +54,11 @@ class PlatformCache {
             group by t.id order by total desc,t.name,t.id
             """));
         overview.put("totalTags", tags.size());
-        overview.put("withReading", store.count(
-            "select count(distinct event_id) from event_reading r join incident i on i.id=r.event_id where i.status='PUBLISHED'"));
+        var totalSources = new java.math.BigDecimal(overview.get("totalSources").toString());
+        var totalEvents = new java.math.BigDecimal(overview.get("totalEvents").toString());
+        double avgSources = totalEvents.signum() == 0 ? 0d
+            : totalSources.divide(totalEvents, 2, java.math.RoundingMode.HALF_UP).doubleValue();
+        overview.put("avgSources", avgSources);
         var years = new ArrayList<>(db.queryForList("""
             select year(occurred_on) label,count(*) total from incident where status='PUBLISHED' and occurred_on is not null
             group by year(occurred_on) order by label

@@ -166,7 +166,6 @@ class AdminOps {
         db.update("delete from notice where event_id=?", id);
         db.update("delete from incident_tag where event_id=?", id);
         db.update("delete from revision where event_id=?", id);
-        db.update("delete from event_reading where event_id=?", id);
         db.update("delete from incident where id=?", id);
 
         for (var entry : commentAuthors.entrySet()) {

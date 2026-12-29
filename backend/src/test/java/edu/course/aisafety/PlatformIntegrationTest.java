@@ -167,8 +167,9 @@ class PlatformIntegrationTest {
         assertEquals(total,stats.at("/overview/totalEvents").asInt(-1));
         assertTrue(stats.at("/overview/totalTags").asInt()>0);
         assertTrue(stats.at("/overview/totalSources").asInt(-1)>0);
-        int reading=stats.at("/overview/withReading").asInt(-1);
-        assertTrue(reading>=0 && reading<=total);
+        double avgSources=stats.at("/overview/avgSources").asDouble(-1);
+        double totalSources=stats.at("/overview/totalSources").asDouble(0);
+        assertTrue(avgSources>0 && Math.abs(avgSources-totalSources/Math.max(1,total))<=0.01, "平均每事件来源数应等于总来源数除以事件总数");
         for(String key:List.of("threats","vendors","models","years")){
             var first=stats.path(key).get(0);
             String filter=key.equals("years")?"year="+first.path("label").asInt():"tagId="+first.path("id").asLong();
@@ -424,7 +425,7 @@ class PlatformIntegrationTest {
         long authorId = author.read("me").path("id").asLong();
         long replierId = replier.read("me").path("id").asLong();
 
-        // 详情接口不再下发 event_reading 报道正文
+        // 详情接口不下发报道正文字段
         long publishedId = db.queryForList("select id from incident where status='PUBLISHED' limit 1", Long.class).get(0);
         assertFalse(admin.read("events/" + publishedId).has("reading"), "详情接口不应返回 reading 字段");
 
