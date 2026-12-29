@@ -85,8 +85,9 @@ const tlDays=computed(()=>{
  }
  return groups
 })
-const activeTlId=computed(()=>data.value.items.some(e=>e.id===tlOpenId.value)?tlOpenId.value:(data.value.items[0]?.id??-1))
+const activeTlId=computed(()=>tlOpenId.value!==null?tlOpenId.value:(data.value.items[0]?.id??-1))
 function toggleTlItem(id){tlOpenId.value=activeTlId.value===id?-1:id}
+function onTlTitleClick(ev,id){if(activeTlId.value!==id){ev.preventDefault();tlOpenId.value=id}}
 function tlMiniTags(e){
  const threat=(e.tags||[]).filter(t=>t.kind==='威胁类型').slice(0,1)
  const other=(e.tags||[]).filter(t=>t.kind!=='威胁类型').slice(0,1)
@@ -277,10 +278,10 @@ onBeforeUnmount(()=>{alive=false;assistantCtl?.abort()})
   <div class="tl-pin"><i></i></div>
   <div class="tl-evs">
    <div class="tl-ev" :class="{open:activeTlId===e.id}" v-for="e in g.items" :key="e.id">
-    <button type="button" class="tl-ev-head" :aria-expanded="activeTlId===e.id" @click="toggleTlItem(e.id)">
-     <span class="tl-ev-title"><template v-for="(part,i) in highlight(e.title)" :key="i"><mark v-if="part.match">{{part.text}}</mark><template v-else>{{part.text}}</template></template></span>
-     <span class="tl-ev-meta"><span v-for="t in tlMiniTags(e)" :key="t.id" class="tl-pill" :class="{blue:t.kind==='威胁类型'}">{{t.name}}</span><span class="src">{{e.sourceCount}} 来源</span><svg class="tl-chev" width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="m3.5 6 4.5 4.5L12.5 6"/></svg></span>
-    </button>
+    <div class="tl-ev-head" @click="toggleTlItem(e.id)">
+     <a class="tl-ev-title" :class="{ready:activeTlId===e.id}" :href="'/events/'+e.id" :title="activeTlId===e.id?'进入事件详情页':undefined" @click.stop="onTlTitleClick($event,e.id)"><template v-for="(part,i) in highlight(e.title)" :key="i"><mark v-if="part.match">{{part.text}}</mark><template v-else>{{part.text}}</template></template><span v-if="activeTlId===e.id" class="tl-open-hint" aria-hidden="true">↗</span></a>
+     <span class="tl-ev-meta"><span v-for="t in tlMiniTags(e)" :key="t.id" class="tl-pill" :class="{blue:t.kind==='威胁类型'}">{{t.name}}</span><span class="src">{{e.sourceCount}} 来源</span><button type="button" class="tl-toggle" :aria-expanded="activeTlId===e.id" :aria-label="activeTlId===e.id?'收起预览':'展开预览'" :title="activeTlId===e.id?'收起预览':'展开预览'" @click.stop="toggleTlItem(e.id)"><svg class="tl-chev" width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="m3.5 6 4.5 4.5L12.5 6"/></svg></button></span>
+    </div>
     <div class="tl-ev-body" v-show="activeTlId===e.id">
      <p>{{e.summary}}</p>
      <div class="tl-ev-foot"><span v-for="t in shownTags(e)" :key="t.id" class="pill" :class="{blue:t.kind==='威胁类型'}">{{t.name}}</span><a class="go" :href="'/events/'+e.id">阅读通报 →</a></div>
@@ -332,11 +333,16 @@ onBeforeUnmount(()=>{alive=false;assistantCtl?.abort()})
 .tl-day:last-child .tl-evs{border-bottom:0;padding-bottom:4px}
 .tl-ev{border-radius:10px;margin-bottom:2px;transition:background .15s}
 .tl-ev.open{background:var(--ice,#f5f8ff)}
-.tl-ev-head{display:flex;align-items:center;gap:12px;width:100%;border:0;background:none;text-align:left;padding:9px 12px;border-radius:10px;cursor:pointer;font:inherit}
+.tl-ev-head{display:flex;align-items:center;gap:12px;width:100%;padding:9px 12px;border-radius:10px;cursor:pointer}
 .tl-ev-head:hover{background:var(--ice,#f5f8ff)}
 .tl-ev.open .tl-ev-head:hover{background:transparent}
 .tl-ev-title{flex:1;min-width:0;font-size:15px;font-weight:600;color:var(--ink);line-height:1.45;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.tl-ev-head:hover .tl-ev-title,.tl-ev.open .tl-ev-title{color:var(--blue,#284fff)}
+.tl-ev-title:hover{color:var(--blue,#284fff)}
+.tl-ev.open .tl-ev-title{color:var(--blue,#284fff)}
+.tl-ev.open .tl-ev-title:hover{text-decoration:underline}
+.tl-open-hint{display:inline-block;margin-left:7px;font-size:13px;font-weight:600;color:var(--blue,#284fff)}
+.tl-toggle{display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;padding:0;border:0;border-radius:5px;background:transparent;color:var(--muted);cursor:pointer;flex:none}
+.tl-toggle:hover{background:#e8eefb;color:var(--blue,#284fff)}
 .tl-ev-meta{display:flex;align-items:center;gap:8px;flex-shrink:0}
 .tl-ev-meta .src{font-size:12px;color:var(--muted);white-space:nowrap}
 .tl-chev{color:var(--muted);transition:transform .2s}
