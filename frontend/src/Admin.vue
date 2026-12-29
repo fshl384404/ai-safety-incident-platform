@@ -374,12 +374,12 @@ function kindShort(k){return k==='REPORT'?'报告':k==='POST'?'帖子':'评论'}
 .aw-shell{display:grid;grid-template-columns:176px minmax(0,1fr);gap:20px;align-items:start}
 .aw-side{position:sticky;top:88px;background:#fff;border:1px solid #e6ecf5;border-radius:15px;padding:8px}
 .aw-side nav{display:grid;gap:2px}
-.aw-side button{display:flex;align-items:center;gap:10px;width:100%;padding:10px 12px;border:0;border-radius:10px;background:transparent;color:#4c5d76;font-size:13.5px;font-weight:550;text-align:left;min-height:40px;transition:background .15s,color .15s}
+.aw-side button{display:flex;justify-content:flex-start;align-items:center;gap:10px;width:100%;padding:10px 12px;border:0;border-radius:10px;background:transparent;color:#4c5d76;font-size:13.5px;font-weight:550;text-align:left;min-height:40px;transition:background .15s,color .15s}
 .aw-side button svg{width:17px;height:17px;flex:none;opacity:.85}
 .aw-side button:hover{background:#f4f7fc;color:#172540}
 .aw-side button.on{background:#edf3ff;color:#2445c4;font-weight:650}
 .aw-side button.on svg{opacity:1}
-.n-pill{margin-left:auto;font-style:normal;font-size:11px;font-weight:650;padding:1px 7px;border-radius:10px;background:#fff3d6;color:#9c6b12}
+.n-pill{margin-left:auto;flex:none;font-style:normal;font-size:11px;font-weight:650;padding:1px 7px;border-radius:10px;background:#fff3d6;color:#9c6b12}
 .n-pill.red{background:#fdeaea;color:#c13a3a}
 
 .aw-main{background:#fff;border:1px solid #e6ecf5;border-radius:16px;padding:22px 24px 26px;min-height:580px}
