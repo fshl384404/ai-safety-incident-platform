@@ -15,10 +15,10 @@ import ModerateModal from './ModerateModal.vue'
 const Stats=defineAsyncComponent(()=>import('./Stats.vue'))
 const area=computed(()=>path.value.split('/')[0])
 const id=computed(()=>path.value.split('/')[1])
-const register=ref(false),auth=ref({}),ready=ref(false),error=ref(''),busy=ref(false),authError=ref('')
+const register=ref(false),auth=ref({}),ready=ref(false),error=ref(''),busy=ref(false),authError=ref(''),showAuthPwd=ref(false)
 const legacy={topics:'me/subscriptions',notices:'me/notices',profile:'me/settings'}
 watch(()=>area.value,a=>{if(legacy[a]){history.replaceState({},'','/'+legacy[a]);path.value=legacy[a]}},{immediate:true})
-watch(()=>state.auth,open=>{auth.value={};authError.value='';register.value=false;if(!open){state.authHint='';state.afterLogin=null}})
+watch(()=>state.auth,open=>{auth.value={};authError.value='';register.value=false;showAuthPwd.value=false;if(!open){state.authHint='';state.afterLogin=null}})
 async function init(){
  try{error.value='';await Promise.all([session(),facets()]);ready.value=true}
  catch(e){error.value=e.message}
@@ -92,9 +92,9 @@ watch([area,id,baseTitle],()=>{document.title=baseTitle.value},{immediate:true})
 <p v-if="state.authHint" class="auth-hint">{{state.authHint}}</p>
 <form @submit.prevent="login"><label>{{register?'用户名':'用户名或邮箱'}}<input required v-model="auth.username" autocomplete="username" :placeholder="register?'3–40 位字母、数字、下划线':''"></label>
 <label v-if="register">邮箱<input type="email" required v-model="auth.email"></label>
-<label>密码<input type="password" required minlength="8" v-model="auth.password" :autocomplete="register?'new-password':'current-password'" placeholder="至少 8 位"></label>
+<label>密码<span class="pwd-field"><input :type="showAuthPwd?'text':'password'" required minlength="8" v-model="auth.password" :autocomplete="register?'new-password':'current-password'" placeholder="至少 8 位"><button type="button" class="pwd-toggle" :aria-label="showAuthPwd?'隐藏密码':'显示密码'" :title="showAuthPwd?'隐藏密码':'显示密码'" :aria-pressed="showAuthPwd" @click="showAuthPwd=!showAuthPwd"><svg v-if="!showAuthPwd" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg><svg v-else width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 3 18 18"/><path d="M10.6 10.6a3 3 0 0 0 4.2 4.2"/><path d="M9.9 5.2A10.6 10.6 0 0 1 12 5c6.4 0 10 7 10 7a17.6 17.6 0 0 1-3.2 4.2M6.4 6.4A17.4 17.4 0 0 0 2 12s3.6 7 10 7c1.8 0 3.5-.4 4.9-1.1"/></svg></button></span></label>
 <div v-if="authError" class="error">{{authError}}</div><button class="primary" :disabled="busy">{{register?'注册并登录':'登录'}}</button>
-<button type="button" class="link" @click="register=!register;authError=''">{{register?'已有账号，去登录':'创建账号'}}</button></form>
+<button type="button" class="link" @click="register=!register;authError='';showAuthPwd=false">{{register?'已有账号，去登录':'创建账号'}}</button></form>
 </DialogContent></DialogPortal></DialogRoot>
 <div class="toast" v-if="state.toast" role="status">{{state.toast}}</div>
 <PromptHost/>

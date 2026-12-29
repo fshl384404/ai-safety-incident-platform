@@ -74,6 +74,10 @@ footer.wrap{padding:24px 0;border-top:1px solid var(--line)}
 .shade{position:fixed;inset:0;background:#12255366;z-index:5;backdrop-filter:blur(4px)}
 .dialog{position:fixed;z-index:6;left:50%;top:50%;transform:translate(-50%,-50%);background:white;width:min(92%,410px);padding:25px 32px;border-radius:14px;box-shadow:0 28px 100px #10265b36;max-height:90dvh;overflow:auto}
 .dialog button{width:100%}.dialog .close{position:absolute;right:10px;top:10px;width:40px;border:0;font-size:22px}
+.pwd-field{position:relative;display:block}
+.pwd-field input{padding-right:44px}
+.dialog .pwd-toggle{position:absolute;right:6px;top:50%;transform:translateY(-50%);width:auto;border:0;background:transparent;padding:6px;color:var(--muted);border-radius:6px;display:inline-flex;align-items:center;justify-content:center;cursor:pointer}
+.dialog .pwd-toggle:hover{background:#eef3ff;color:var(--blue)}
 .toast{position:fixed;z-index:10;bottom:26px;left:50%;transform:translateX(-50%);background:#15274a;color:white;padding:12px 20px;border-radius:8px;width:max-content;max-width:90%}
 .error{color:#b43226}
 @media(max-width:1080px){.filters .search{flex-basis:100%}.bar,nav{gap:16px}}

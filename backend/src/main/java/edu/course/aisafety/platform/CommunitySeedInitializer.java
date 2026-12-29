@@ -60,9 +60,10 @@ class CommunitySeedInitializer {
             JsonNode report=root.path("reports").get(i);
             Long event=eventId(report.path("eventId"));
             long id=store.insert(
-                "insert into contribution(author,kind,event_id,title,body,state,answer,visibility) values(?,?,?, ?,?,?,?, 'VISIBLE')",
+                "insert into contribution(author,kind,event_id,title,body,url,state,answer,visibility) values(?,?,?, ?,?,?,?,?, 'VISIBLE')",
                 users.get((i+3)%users.size()),"REPORT",event,report.path("title").asText(),
-                report.path("body").asText(),report.path("state").asText(),
+                report.path("body").asText(),report.hasNonNull("url")?report.path("url").asText():null,
+                report.path("state").asText(),
                 report.hasNonNull("answer")?report.path("answer").asText():null);
             if(event!=null) store.db.update("insert ignore into report_event(report_id,event_id) values(?,?)",id,event);
         }
