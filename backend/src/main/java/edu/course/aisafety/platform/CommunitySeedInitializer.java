@@ -3,7 +3,10 @@ package edu.course.aisafety.platform;
 import com.fasterxml.jackson.databind.JsonNode;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.stereotype.Component;
+import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.UUID;
 
 /** 创建本地演示用的社区账号、帖子、报告和评论。 */
@@ -43,54 +46,73 @@ class CommunitySeedInitializer {
         try(var input=new ClassPathResource("seed-community.json").getInputStream()){
             root=store.mapper.readTree(input);
         }
-        var users=new ArrayList<Long>();
-        for(int i=1;i<=50;i++) users.add(store.insert(
-            "insert into app_user(username,email,nickname,password_hash,role) values(?,?,?,?,?)",
-            "demo-community-"+i,"demo-community-"+i+"@local.invalid",NICKNAMES[(i-1)%NICKNAMES.length],
-            Sessions.bcrypt.encode(UUID.randomUUID().toString()),"USER"));
+        // 种子中的作者编号只在资源文件内有效。0 对应 ensureAdmin 已创建的管理员。
+        var authors=new HashMap<Integer,Long>();
+        authors.put(0,store.db.queryForObject("select id from app_user where username='admin'",Long.class));
+        for(int i=1;i<=NICKNAMES.length;i++){
+            String username="demo-community-"+i;
+            authors.put(i,store.insert(
+                "insert into app_user(username,email,nickname,password_hash,role) values(?,?,?,?,?)",
+                username,username+"@local.invalid",NICKNAMES[i-1],
+                Sessions.bcrypt.encode(UUID.randomUUID().toString()),"USER"));
+        }
+
+        // 事件表的自增主键随数据库而异。一次读取外部编号到本库主键的映射，避免逐条查询。
+        var events=new HashMap<Integer,Long>();
+        store.db.query("select seed_id,id from incident where seed_id is not null and status='PUBLISHED'",
+            rs -> { events.put(rs.getInt("seed_id"),rs.getLong("id")); });
+
+        // 评论通过从零开始的帖子下标定位父记录，插入顺序必须与 posts 数组一致。
         var posts=new ArrayList<Long>();
-        for(int i=0;i<root.path("posts").size();i++){
-            JsonNode post=root.path("posts").get(i);
-            Long event=eventId(post.path("eventId"));
-            posts.add(store.insert(
-                "insert into contribution(author,kind,event_id,title,body,visibility,created_at) values(?,?,?, ?,?, 'VISIBLE', date_sub(now(), interval ? day))",
-                users.get(i%users.size()),"POST",event,post.path("title").asText(),post.path("body").asText(),i%4));
+        for(JsonNode post:root.required("posts")){
+            Long event=eventId(post.path("eventId"),events);
+            posts.add(store.insert("""
+                insert into contribution(author,kind,event_id,title,body,created_at)
+                values(?,'POST',?,?,?,?)
+                """,author(post,authors),event,post.required("title").asText(),
+                post.required("body").asText(),createdAt(post)));
         }
-        for(int i=0;i<root.path("reports").size();i++){
-            JsonNode report=root.path("reports").get(i);
-            Long event=eventId(report.path("eventId"));
-            long id=store.insert(
-                "insert into contribution(author,kind,event_id,title,body,url,state,answer,visibility) values(?,?,?, ?,?,?,?,?, 'VISIBLE')",
-                users.get((i+3)%users.size()),"REPORT",event,report.path("title").asText(),
-                report.path("body").asText(),report.hasNonNull("url")?report.path("url").asText():null,
-                report.path("state").asText(),
-                report.hasNonNull("answer")?report.path("answer").asText():null);
-            if(event!=null) store.db.update("insert ignore into report_event(report_id,event_id) values(?,?)",id,event);
+        for(JsonNode report:root.required("reports")){
+            Long event=eventId(report.path("eventId"),events);
+            long id=store.insert("""
+                insert into contribution(author,kind,event_id,title,body,url,state,answer,created_at)
+                values(?,'REPORT',?,?,?,?,?,?,?)
+                """,author(report,authors),event,report.required("title").asText(),
+                report.required("body").asText(),report.path("url").asText(null),
+                report.required("state").asText(),report.path("answer").asText(null),createdAt(report));
+            if(event!=null) store.db.update("insert into report_event(report_id,event_id) values(?,?)",id,event);
         }
-        seedComments(root,users,posts);
+
+        var comments=new ArrayList<Object[]>();
+        for(JsonNode comment:root.required("comments")){
+            boolean onPost=comment.hasNonNull("parentIndex");
+            if(onPost==comment.hasNonNull("eventSeedId"))
+                throw new IllegalStateException("社区评论必须且只能关联一个帖子或事件");
+            Long post=onPost?posts.get(comment.get("parentIndex").asInt(-1)):null;
+            Long event=eventId(comment.path("eventSeedId"),events);
+            comments.add(new Object[]{author(comment,authors),event,post,comment.required("body").asText(),createdAt(comment)});
+        }
+        store.db.batchUpdate("""
+            insert into contribution(author,kind,event_id,post_id,title,body,created_at)
+            values(?,'COMMENT',?,?,'',?,?)
+            """,comments);
     }
 
-    private void seedComments(JsonNode root,ArrayList<Long> users,ArrayList<Long> posts){
-        for(int i=0;i<root.path("comments").size();i++){
-            JsonNode comment=root.path("comments").get(i);
-            String kind=comment.path("parentKind").asText();
-            int index=comment.path("parentIndex").asInt();
-            if(kind.equals("POST")) store.db.update(
-                "insert into contribution(author,kind,post_id,title,body,visibility) values(?,?,?,'',?,'VISIBLE')",
-                users.get(i%users.size()),"COMMENT",posts.get(index),comment.path("body").asText());
-            else if(kind.equals("REPORT")) store.db.update(
-                "insert into contribution(author,kind,event_id,title,body,visibility) values(?,?,?,'',?,'VISIBLE')",
-                users.get(i%users.size()),"COMMENT",eventId(root.path("reports").get(index).path("eventId")),comment.path("body").asText());
-            else store.db.update(
-                "insert into contribution(author,kind,event_id,title,body,visibility) values(?,?,?,'',?,'VISIBLE')",
-                users.get(i%users.size()),"COMMENT",eventId(comment.path("eventSeedId")),comment.path("body").asText());
-        }
+    private static long author(JsonNode item,Map<Integer,Long> authors){
+        int key=item.required("author").asInt(-1);
+        Long id=authors.get(key);
+        if(id==null) throw new IllegalStateException("未知的社区作者编号："+key);
+        return id;
     }
 
-    private Long eventId(JsonNode seed){
-        if(seed.isMissingNode() || seed.isNull() || seed.asText().isBlank()) return null;
-        var ids=store.db.queryForList(
-            "select id from incident where seed_id=? and status='PUBLISHED'",Long.class,seed.asInt());
-        return ids.isEmpty()?null:ids.getFirst();
+    private static LocalDateTime createdAt(JsonNode item){
+        return LocalDateTime.parse(item.required("createdAt").asText());
+    }
+
+    private static Long eventId(JsonNode seed,Map<Integer,Long> events){
+        if(seed.isMissingNode() || seed.isNull()) return null;
+        Long id=events.get(seed.asInt(-1));
+        if(id==null) throw new IllegalStateException("社区数据引用的公开事件不存在："+seed);
+        return id;
     }
 }
