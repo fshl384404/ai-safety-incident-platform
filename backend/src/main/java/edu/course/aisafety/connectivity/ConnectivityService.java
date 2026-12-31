@@ -4,11 +4,17 @@ import org.springframework.data.redis.connection.RedisConnection;
 import org.springframework.data.redis.connection.RedisConnectionFactory;
 import org.springframework.stereotype.Service;
 
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.FutureTask;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
+
 @Service
 public class ConnectivityService {
 
     private final ConnectionProbeMapper probeMapper;
     private final RedisConnectionFactory redisConnectionFactory;
+    private FutureTask<Boolean> databaseProbe;
 
     public ConnectivityService(ConnectionProbeMapper probeMapper,
                                RedisConnectionFactory redisConnectionFactory) {
@@ -17,20 +23,38 @@ public class ConnectivityService {
     }
 
     public DependencyStatus check() {
-        boolean databaseUp = databaseIsAvailable();
+        var probe = startDatabaseProbe();
         boolean redisUp = redisIsAvailable();
+        boolean databaseUp = awaitDatabase(probe);
         return new DependencyStatus(databaseUp && redisUp ? "UP" : "DEGRADED",
                 databaseUp ? "UP" : "DOWN",
                 redisUp ? "UP" : "DOWN");
     }
 
-    private boolean databaseIsAvailable() {
+    // 并发请求共用尚未完成的查询，数据库中断时也只占用一个连接请求。
+    private synchronized FutureTask<Boolean> startDatabaseProbe() {
+        if (databaseProbe == null || databaseProbe.isDone()) {
+            databaseProbe = new FutureTask<>(this::databaseIsAvailable);
+            Thread.startVirtualThread(databaseProbe);
+        }
+        return databaseProbe;
+    }
+
+    // 健康检查有独立的等待上限，业务查询仍按连接池的配置执行。
+    private boolean awaitDatabase(FutureTask<Boolean> probe) {
         try {
-            ConnectionProbe probe = probeMapper.selectById(1L);
-            return probe != null && "mysql-ready".equals(probe.getProbeValue());
-        } catch (RuntimeException exception) {
+            return probe.get(1, TimeUnit.SECONDS);
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            return false;
+        } catch (ExecutionException | TimeoutException unavailable) {
             return false;
         }
+    }
+
+    private boolean databaseIsAvailable() {
+        ConnectionProbe probe = probeMapper.selectById(1L);
+        return probe != null && "mysql-ready".equals(probe.getProbeValue());
     }
 
     private boolean redisIsAvailable() {

@@ -42,8 +42,9 @@ class SessionSecurity {
     @Bean
     SecurityFilterChain security(HttpSecurity http) throws Exception {
         Filter validateSession = (request, response, chain) -> {
-            // 静态资源跳过账号查询，接口请求复用五秒内的校验结果。
-            if (request instanceof HttpServletRequest req && req.getRequestURI().startsWith("/api/")) {
+            // 公开健康探测不读取账号，避免数据库中断时在进入探测前阻塞。
+            if (request instanceof HttpServletRequest req && req.getRequestURI().startsWith("/api/")
+                    && !"/api/health".equals(req.getRequestURI())) {
                 var auth = SecurityContextHolder.getContext().getAuthentication();
                 if (auth != null && auth.getPrincipal() instanceof Sessions.Identity who && !isCurrent(who)) {
                     SecurityContextHolder.clearContext();

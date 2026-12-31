@@ -49,7 +49,22 @@ AI 安全事件通报平台用于记录和查阅 AI 安全事件。每条事件�
 
 ## 启动
 
-Docker Compose 演示：在项目根目录运行 `docker compose up -d --build --wait`，访问 `http://127.0.0.1:8888`。
+### Docker Compose 演示
+
+在项目根目录执行下面的命令，等待三个服务就绪后访问 [本地首页](http://127.0.0.1:8888)。
+
+```sh
+docker compose up -d --build --wait
+docker compose ps
+```
+
+使用 Linux 容器和支持 BuildKit 的新版 Docker Compose。镜像构建阶段会校验 Node.js 和 Maven 压缩包，安装锁定的前端依赖，编译 Vue 页面，再将静态资源打进 Spring Boot JAR。运行阶段使用 JDK 25。首次构建需要访问镜像仓库、Node.js 官网、npm 和 Maven Central。
+
+可复制 `.env.example` 为 `.env` 并设置演示密码和端口。宿主机端口默认为 `WEB_PORT=8888`、`MYSQL_PORT=13306`、`REDIS_HOST_PORT=16379`。旧版 `.env` 如用 `REDIS_PORT` 自定义端口，请将该项改名为 `REDIS_HOST_PORT`。本机运行 Java 仍使用 `REDIS_PORT`，值应与目标 Redis 的宿主机端口一致。容器间始终使用 `redis:6379`。
+
+- `GET /api/health` 返回数据库、Redis 和总体状态。某项依赖不可用时，总体状态为 `DEGRADED`。
+- Docker 使用 `GET /api/health?ready`，仅当应用初始化完成且两项依赖都可用时返回 HTTP 200，否则返回 503。启动宽限期为 25 秒，正常运行后每隔 5 秒检查一次，连续三次失败后标记为 `unhealthy`。依赖恢复后检查成功即可恢复健康。Redis 故障期间部分功能仍可回源数据库。
+- `docker compose down` 停止并移除容器，保留数据卷。再次运行启动命令会复用数据。
 
 搜索助手配置：在 `.env` 或本机环境变量中填写 `AI_BASE_URL`、`AI_MODEL` 和 `AI_API_KEY` 后重建应用（密钥不要写入仓库）；未配置时仍可使用数据库关键词搜索，接口返回 `aiAvailable: false`。前端使用标准路径 SPA 路由（全局事件委托拦截同源 `<a>` 左键点击，支持前进后退与 URL 筛选参数同步，不整页刷新）。
 
@@ -61,6 +76,8 @@ CREATE USER 'ai_safety_app'@'127.0.0.1' IDENTIFIED BY 'local-app-only';
 GRANT ALL PRIVILEGES ON ai_safety.* TO 'ai_safety_app'@'127.0.0.1';
 ```
 
+本机建库后，用 MySQL 客户端选中 `ai_safety` 库并执行 [连通性探测初始化脚本](database/init/001-connectivity-probe.sql)。Docker 在首次初始化空数据卷时自动执行它。
+
 在 PowerShell 中设置本机 MySQL 和 Redis 的端口，再构建并运行：
 
 ```powershell
@@ -71,9 +88,7 @@ cd ../backend; mvn package
 java -jar target/ai-safety-backend-0.1.0-SNAPSHOT.jar
 ```
 
-访问 `http://127.0.0.1:8080`。以后启动时可跳过 `npm ci`。本机 Windows 版 Redis 可直接运行 `redis-server --port 6379`（本机位于 `D:\tools\Redis-x64-3.2.100\Redis-x64-3.2.100`）。若沿用已有旧库，启动时 `DemoDataInitializer` 会自动补齐 `app_user.avatar` 列、删除已废弃的 `contribution.category` 列、清空废弃的 `contribution.labels` 并创建 `favorite`、`view_history` 表。
-
-`mvn package` 会执行后端测试（含三身份权限矩阵隔离、头像与注销回归、Redis 缓存写入与失效、中文分词、跨年份检索排序与 SSE 流式分片解析、分页 count 去排序参数对齐、登录限流本地内存兜底、工作台聚合计数、重复举报拦截与标签软停用、物理删除闭环与一键举报办结、系统通知与广播、种子删除后不复活、修订订阅通知闭环与死链清理），需在 MySQL 与 Redis 已启动的环境下运行。
+访问 `http://127.0.0.1:8080`。以后启动时可跳过 `npm ci`。Windows 版 Redis 可运行 `redis-server --port 6379`。若沿用已有旧库，启动时 `DemoDataInitializer` 会自动补齐 `app_user.avatar` 列、删除已废弃的 `contribution.category` 列、清空废弃的 `contribution.labels` 并创建 `favorite`、`view_history` 表。
 
 ### 管理端与用户闭环补充
 - 事件、普通用户、帖子和评论支持管理员彻底删除（物理删除并清理外键关联的举报、评论、标签、通知等记录）；带举报的内容可直接删除，未关联标签仍可物理删除，关联标签删除时自动转停用。

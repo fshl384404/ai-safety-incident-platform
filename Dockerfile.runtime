@@ -1,5 +1,34 @@
-FROM mcr.microsoft.com/openjdk/jdk:25-ubuntu
+# 构建和运行共用一个基础镜像，构建工具只存在于中间阶段。
+FROM mcr.microsoft.com/openjdk/jdk:25-ubuntu AS base
+
+FROM base AS node-amd64
+ADD --checksum=sha256:041b90ba23e6cdf953295aa9eb437e4eba1e161eb492d52b63c1860ae428a463 https://nodejs.org/dist/v22.24.0/node-v22.24.0-linux-x64.tar.gz /tmp/node.tar.gz
+
+FROM base AS node-arm64
+ADD --checksum=sha256:c43161714546e5d65752727747aa2cec49248b03429bc26d406a8c1b097cee85 https://nodejs.org/dist/v22.24.0/node-v22.24.0-linux-arm64.tar.gz /tmp/node.tar.gz
+
+FROM node-${TARGETARCH} AS frontend-build
+RUN tar -xzf /tmp/node.tar.gz -C /usr/local --strip-components=1
+WORKDIR /workspace/frontend
+COPY frontend/package*.json ./
+RUN --mount=type=cache,target=/root/.npm npm ci --no-audit --no-fund
+COPY frontend/ ./
+RUN npm run build
+
+FROM base AS maven
+ADD --checksum=sha256:4b7195b6a4f5c81af4c0212677a32ee8143643401bc6e1e8412e6b06ea82beac https://repo.maven.apache.org/maven2/org/apache/maven/apache-maven/3.9.11/apache-maven-3.9.11-bin.tar.gz /tmp/maven.tar.gz
+RUN tar -xzf /tmp/maven.tar.gz -C /opt
+ENV PATH="/opt/apache-maven-3.9.11/bin:${PATH}"
+WORKDIR /workspace/backend
+
+FROM maven AS backend-build
+COPY backend/pom.xml ./
+COPY backend/src/main ./src/main
+COPY --from=frontend-build /workspace/frontend/dist /workspace/frontend/dist
+RUN --mount=type=cache,target=/root/.m2 mvn -B -ntp package
+
+FROM base AS runtime
 WORKDIR /app
-COPY backend/target/ai-safety-backend-*.jar app.jar
+COPY --from=backend-build /workspace/backend/target/ai-safety-backend-*.jar app.jar
 USER 10001
 ENTRYPOINT ["java","-jar","/app/app.jar"]

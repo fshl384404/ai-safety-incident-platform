@@ -17,6 +17,10 @@ dist/
 application-local.properties
 application-local.yml
 
+# 本机演示脚本和自动化测试
+/start-demo.ps1
+/backend/src/test/
+
 # IDE and editor
 .idea/
 *.iml
