@@ -22,6 +22,7 @@ function key(e){
 }
 watch(event,async (item,old,cleanup)=>{
  let active=true
+ // watch 失效时通过闭包标记过期，异步返回前检查 active，防止上一轮请求写入当前 sources。
  cleanup(()=>active=false)
  sources.value=[]
  // 列表接口已返回 sources，轮播切换直接复用，不再每条触发一次全量详情查询。
@@ -32,7 +33,7 @@ watch(event,async (item,old,cleanup)=>{
  try{
   const data=await api('events/'+item.id)
   if(active)sources.value=(data.document.sources||[]).filter(s=>/^https?:\/\//i.test(s.url)).slice(0,5)
- }catch{/* The bulletin link stays usable if its source preview is unavailable. */}
+ }catch{/* 详情请求只补全 sources，失败时保持空数组，不修改当前轮播项。 */}
 },{immediate:true})
 watch(sources,()=>scene?.position(),{flush:'post'})
 watch(index,i=>scene?.change(i),{flush:'post'})

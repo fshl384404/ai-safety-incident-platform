@@ -38,9 +38,13 @@ class EventSearchRepository {
         this.db = new NamedParameterJdbcTemplate(jdbc);
     }
 
-    /** 全部公开候选先评分再截取，日期范围沿用左闭右开的发生日期区间。 */
+    /**
+     * 先按发生日期缩小候选集，再计算相关度并取前六条。空词列表允许按日期单独检索。
+     * 返回列表不可增删，元素保留为可变 Map，供 SearchAssistant 补入关联内容。
+     */
     List<Map<String, Object>> findEvents(List<String> terms, DateRange dates) {
         var params = new MapSqlParameterSource("limit", RESULT_LIMIT);
+        // scoreN 的下标对应 terms 的位置。排序使用总分，toSearchResult 通过各列的正分项还原命中词。
         var scores = new StringJoiner(", ", ", ", "").setEmptyValue("");
         var total = new StringJoiner(" + ").setEmptyValue("0");
         // 只拼接程序生成的参数名与列名，用户输入全部交给 JDBC 绑定。

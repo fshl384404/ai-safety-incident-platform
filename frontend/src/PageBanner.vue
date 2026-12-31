@@ -3,7 +3,7 @@ import {computed,useId} from 'vue'
 const props=defineProps({kind:String,title:String})
 const id=useId()
 const animate=sessionStorage.getItem('orbit')!=='off'
-// Curves share a baseline with different convergence points for each section.
+// 各栏目共用同一组曲线参数，通过不同的控制点改变线条的汇聚位置。
 const curves=computed(()=>Array.from({length:50},(_,i)=>{
  const t=i/49, r=t*Math.PI
  switch(props.kind){

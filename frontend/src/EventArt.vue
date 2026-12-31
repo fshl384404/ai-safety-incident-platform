@@ -14,7 +14,7 @@ const color=computed(()=>{
  const palette=/隐私|安全/.test(key)?0:/可靠|环境/.test(key)?1:/欺诈|误导/.test(key)?2:/有害/.test(key)?3:/偏见|人机/.test(key)?5:4
  return palettes[palette]
 })
-// Stable within a category, including after sorting and pagination.
+// 用事件编号从同类图形中选取封面，排序和翻页不会改变同一事件的图案。
 const shape=computed(()=>{
  const variants=/隐私|安全/.test(topic.value)?[4,2,0]:/可靠|环境/.test(topic.value)?[5,1,3]:[2,3,4,0,1,5]
  return variants[(id.value+1)%variants.length]

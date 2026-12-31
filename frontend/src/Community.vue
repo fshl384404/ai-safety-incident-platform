@@ -24,6 +24,7 @@ let focusFlashTimer=0
 const {data,error,pending,load}=results(()=>{
  if(props.id && props.id!=='new') return 'feed/'+props.id
  if(comment){
+  // focus 只在锚点首次定位时发送。后端据此重算页码，持续携带会覆盖后续的 page 参数。
   const params=new URLSearchParams({kind:'COMMENT',parent:props.parent||0,page:String(focusId.value&&!focusLoaded.value?1:page.value),size:'15'})
   if(focusId.value&&!focusLoaded.value)params.set('focus',String(focusId.value))
   return 'feed?'+params
@@ -33,6 +34,7 @@ const {data,error,pending,load}=results(()=>{
 watch(data,async val=>{
  if(!comment||!focusId.value||focusLoaded.value)return
   if((val.items||[]).some(c=>c.id===focusId.value)){
+   // 响应里的 page 可能与请求不同。先回填分页状态，再等 nextTick 后查找目标 DOM 节点。
    const targetPage=Number(val.page)||1
    focusLoaded.value=true
    if(page.value!==targetPage)page.value=targetPage
@@ -121,6 +123,7 @@ async function send(){
  try{
   const d=editing.value||form.value
   const payload={title:d.title,body:d.body}
+  // PATCH 通过 has("eventId") 区分字段缺失和显式 null。前者跳过更新，后者将外键置空。
   if(!comment && (!d.id||selectedEvent.value?.id!==d.event?.id))payload.eventId=selectedEvent.value?.id??null
   const r=d.id?await api('contributions/'+d.id,payload,'PATCH'):await api('contributions',{...payload,kind:props.kind,parent:props.parent})
   form.value={};editing.value=null

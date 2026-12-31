@@ -18,6 +18,7 @@ class EventSeedInitializer {
 
     void importMissingEvents()throws Exception {
         var translations=readTranslations();
+        // seed_id 对应外部资料编号，用于识别已导入的事件。本地自增主键用于关联标签和修订记录。
         var existing=new HashSet<>(store.db.queryForList(
             "select seed_id from incident where seed_id is not null",Integer.class));
         var tagIds=new HashMap<String,Long>();
@@ -28,6 +29,7 @@ class EventSeedInitializer {
                 String publishedAt=event.required("publishedAt").asText();
                 attachTagIds(event,tagIds);
                 addTranslation(event,translations.get(seed));
+                // 示例事件直接公开，复用管理员发布时的校验和格式整理规则。
                 var document=publication.normalize(event,true);
                 long id=store.insert("""
                     insert into incident(title,summary,occurred_on,published_at,updated_at,status,document,revision,seed_id)
@@ -133,6 +135,7 @@ class EventSeedInitializer {
                     updated_at=greatest(now(),published_at,updated_at)
                 where id=? and revision=? and row_version=?
                 """,document.toString(),revision,row.get("id"),row.get("revision"),row.get("row_version"));
+            // 读取后若有人编辑过事件，版本校验会阻止补译覆盖其修改，此时也不能写入快照。
             if(changed==0) continue;
             store.db.update("""
                 insert into revision(event_id,number,snapshot,note,created_at)

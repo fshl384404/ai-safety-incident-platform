@@ -19,6 +19,7 @@ function buildQuery(obj,pg,tl=false){
  if(pg>1)p.set('page',String(pg))
  return p.toString()
 }
+// URL 查询串与 sessionStorage 二选一，防止本地缓存的条件混入显式传入的查询。
 const initialQuery=location.search?parseUrlFilters(location.search):null
 const savedCatalog=(()=>{try{return JSON.parse(sessionStorage.getItem('catalog')||'{}')}catch{return {}}})()
 const f=reactive(initialQuery?initialQuery.filters:{...defaults,...savedCatalog})
@@ -26,6 +27,7 @@ const page=ref(initialQuery?initialQuery.page:1),advanced=ref(false)
 const isTl=ref(new URLSearchParams(location.search).get('view')==='timeline')
 const prevListSort=ref('published'),tlOpenId=ref(null)
 if(isTl.value&&!['occurred','occurredAsc'].includes(f.sort))f.sort='occurred'
+// 时间线只接受 occurred 和 occurredAsc。切换视图前暂存其他排序值，避免用时间线排序覆盖列表偏好。
 function setView(tl){
  if(isTl.value===tl)return
  if(tl){
@@ -67,6 +69,7 @@ watch(page,syncUrl)
 watch(()=>state.userEpoch,()=>{Object.assign(f,defaults);if(isTl.value)f.sort='occurred';page.value=1;assistantData.value=null;sessionStorage.removeItem('catalog')})
 watch(search,s=>{
  const norm=s.replace(/^\?/,'')
+ // 筛选操作也会写入地址栏。跳过页面自己刚写入的值，避免来回触发两个监听器。
  if(norm===buildQuery(f,page.value,isTl.value))return
  const parsed=parseUrlFilters(s)
  isTl.value=new URLSearchParams(s).get('view')==='timeline'
@@ -85,6 +88,7 @@ const tlDays=computed(()=>{
  }
  return groups
 })
+// null 表示默认展开首条，-1 表示用户主动收起全部，正数表示指定的事件编号。
 const activeTlId=computed(()=>tlOpenId.value!==null?tlOpenId.value:(data.value.items[0]?.id??-1))
 function toggleTlItem(id){tlOpenId.value=activeTlId.value===id?-1:id}
 function onTlTitleClick(ev,id){if(activeTlId.value!==id){ev.preventDefault();tlOpenId.value=id}}
@@ -107,11 +111,12 @@ async function postStream(url,body,signal){
  if(res.status===404||res.status===405){return {fallback:true}}
  if(!res.ok){
   let message='AI 搜索暂不可用，请稍后重试'
-  try{const err=await res.json();if(err?.message)message=err.message}catch{/* keep default */}
+  try{const err=await res.json();if(err?.message)message=err.message}catch{/* 非 JSON 错误响应沿用默认 message。 */}
   throw Error(message)
  }
  return {res}
 }
+// meta 提供候选事件，delta 追加摘要片段，done 用最终摘要或降级提示替换临时文本。
 function consumeSseBlock(block){
  let name='message',raw=''
  for(const line of block.split(/\r?\n/)){
@@ -149,6 +154,7 @@ async function runAssistant(){
   while(true){
    const {value,done}=await reader.read()
    if(done)break
+   // 网络分块可能截断中文字符或一条事件。解码器保留不完整的字节，缓冲区按空行拆出完整事件。
    buffer+=decoder.decode(value,{stream:true})
    let m
    while((m=buffer.match(/\r?\n\r?\n/))){
@@ -164,6 +170,7 @@ async function runAssistant(){
   if(assistantData.value?.events?.length)assistantError.value=e.message
   else{assistantError.value=e.message;assistantData.value=null}
  }finally{
+  // abort 后旧任务仍会进入 finally，必须比较控制器引用才能清除当前任务的 busy 标记。
   if(assistantCtl===ctl){assistantBusy.value=false;assistantStreaming.value=false}
  }
 }
@@ -179,6 +186,7 @@ function turn(n){page.value=n;document.querySelector('#catalog').scrollIntoView(
 function highlight(value){
  const text=String(value||''),query=f.keyword.trim()
  if(!query)return [{text,match:false}]
+ // 搜索词按普通文本高亮，避免把产品名中的点号、加号当作正则语法。
  const literal=query.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')
  const matches=text.matchAll(new RegExp(literal,'ig')),out=[]
  let cursor=0
@@ -186,7 +194,7 @@ function highlight(value){
  if(cursor<text.length)out.push({text:text.slice(cursor),match:false})
  return out
 }
-// Keep the cover independent of filtered pages. Reuse the first unfiltered response.
+// 仅当 browsing 为真时复用列表响应。带筛选条件进入首页时单独请求通报，避免两组数据相互覆盖。
 const featured=ref([])
 const browsing=computed(()=>!activeFilters.value.length&&f.sort==='published'&&page.value===1)
 function chooseCover(value){
@@ -212,7 +220,7 @@ onMounted(async()=>{
     await nextTick()
     if(alive&&!browsing.value)document.querySelector('#catalog')?.scrollIntoView()
    }
-  }catch{/* Filtered results remain available without the cover. */}
+  }catch{/* 补取 featured 的请求独立于列表查询，失败时保留列表的 data 和 error。 */}
  }
 })
 onBeforeUnmount(()=>{alive=false;assistantCtl?.abort()})

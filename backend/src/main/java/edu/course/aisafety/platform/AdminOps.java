@@ -5,7 +5,10 @@ import org.springframework.stereotype.Component;
 import java.util.*;
 import static edu.course.aisafety.platform.Store.*;
 
-/** 管理员物理删除：按外键依赖顺序清理引用行，并向受影响的内容/评论作者发送站内通知。 */
+/**
+ * 由 Publication 和 ModerationController 在写事务内调用。删除顺序受外键约束，
+ * 通知和审计依赖删除前的查询结果，调用方须将整个操作放在同一事务内。
+ */
 @Component
 class AdminOps {
     private final Store store;
@@ -34,7 +37,11 @@ class AdminOps {
         if (path != null) db.update("update user_message set link=null where link=?", path);
     }
 
-    /** 物理删除一条帖子/评论/报告：连同直接回复、相关举报和事件关联一起清理，并通知作者及被连带删除的评论作者。 */
+    /**
+     * 删除主内容、直接回复及相关引用。
+     * @param notifyAuthor 是否同时通知主内容作者和受影响的回复作者
+     * @return 删除前直接指向主内容的未办结举报数，不含针对回复的举报
+     */
     long deleteContent(long id, boolean notifyAuthor, String reason, long actorId) {
         var rows = db.queryForList("select id,author,kind,title,body from contribution where id=?", id);
         check(!rows.isEmpty(), "内容不存在");
@@ -144,6 +151,7 @@ class AdminOps {
         check(!rows.isEmpty(), "事件不存在");
         String title = String.valueOf(rows.get(0).get("title"));
 
+        // 仅级联清理直属评论及其举报。帖子通过可空的 event_id 解关联，报告只删除 report_event 中的映射。
         List<Long> directComments = db.queryForList("select id from contribution where event_id=? and kind='COMMENT' and post_id is null", Long.class, id);
         Map<Long, Integer> commentAuthors = new HashMap<>();
         for (List<Long> chunk : chunks(directComments)) {

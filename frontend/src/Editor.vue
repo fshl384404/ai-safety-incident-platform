@@ -11,6 +11,7 @@ async function load(){
   tags.value=[]
  }else{
   const x=await api(url+props.id)
+  // 把快照中的标签对象投影为 id 数组，保持与复选框 v-model 及提交载荷的类型一致。
   row.value=x;tags.value=x.document.tags.map(t=>t.id)
  }
 }
@@ -31,7 +32,9 @@ async function save(publish){
  saving.value=true
  try{
   const body={document:{...d.value,tags:tags.value},rowVersion:row.value.rowVersion,changeNote:note.value}
+  // publish 接口只接收版本号并读取已持久化的文档，必须先 POST 或 PATCH 保存表单。
   let r=row.value.id?await api(url+row.value.id,body,'PATCH'):await api('admin/events',body)
+  // 两次请求分属不同事务。先合并保存返回的 id 和 rowVersion，发布失败后重试才能走 PATCH。
   Object.assign(row.value,r)
   if(publish)r=await api(url+r.id+'/publish',{rowVersion:r.rowVersion})
   if(publish||row.value.status==='PUBLISHED')go('events/'+r.id)

@@ -30,6 +30,7 @@ class SessionSecurity {
 
     private boolean isCurrent(Sessions.Identity who) {
         long now = System.currentTimeMillis();
+        // 同一账号的多个会话共享短期状态缓存，每次仍需用各自登录时的版本号核对。
         FlagEntry cached = flagCache.get(who.id());
         if (cached == null || cached.expiresAt() < now) {
             var user = users.selectById(who.id());

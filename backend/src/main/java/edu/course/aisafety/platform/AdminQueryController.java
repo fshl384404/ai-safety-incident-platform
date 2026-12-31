@@ -91,6 +91,7 @@ class AdminQueryController {
     @SuppressWarnings("unchecked")
     private void enrichAudit(Map<String,Object> result){
         List<Map<String,Object>> items=(List<Map<String,Object>>)result.get("items");
+        // audit.target 没有记录表名，按 action 推断所属表。新增审计动作时要同步维护下面的分类规则。
         Map<String,List<Long>> byArea=new LinkedHashMap<>();
         for(var row:items){
             String action=String.valueOf(row.get("action"));

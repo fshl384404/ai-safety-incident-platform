@@ -1,6 +1,7 @@
 import {reactive} from 'vue'
 // 统一 Promise 式对话框状态：由 App.vue 中全局唯一的 PromptHost 渲染，替代原生 prompt/confirm。
 export const promptState=reactive({open:false,opts:{},value:'',error:''})
+// 两类弹窗共享一个 resolver，覆盖前先用 null 结束上一个 Promise，避免调用方一直等待。
 let resolver=null
 
 function finish(result){
@@ -34,6 +35,7 @@ export function promptDialog(options={}){
 export function submitPrompt(){
  const opts=promptState.opts
  if(opts.mode==='confirm'){finish(true);return}
+ // rawCompare 控制校验和返回值是否使用原始字符串，两处必须一致，避免 trim 改变精确匹配结果。
  const raw=promptState.value,v=raw.trim()
  if(opts.required!==false&&!v){promptState.error='请填写内容后再提交';return}
  if(v.length>(opts.maxLength||500)){promptState.error=`内容不能超过 ${opts.maxLength||500} 字`;return}

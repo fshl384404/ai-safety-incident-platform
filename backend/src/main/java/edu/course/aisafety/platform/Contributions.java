@@ -11,6 +11,7 @@ import static edu.course.aisafety.platform.Sessions.currentUid;
 
 import static edu.course.aisafety.platform.ContributionSql.*;
 
+/** 统一处理 contribution 表的三种记录。公开查询需复用 VISIBLE，防止只过滤评论本身而遗漏父记录状态。 */
 @RestController
 @RequestMapping("/api")
 class Contributions {
@@ -35,6 +36,7 @@ class Contributions {
         args.add(kind);
         if(today) sql+=" and c.created_at>=curdate()";
         if(kind.equals("COMMENT")){
+            // 评论接口约定正数指向事件，负数指向帖子，取绝对值后才是表中的主键。
             check(parent!=0,"请指定评论对象");
             sql+=parent>0?" and c.event_id=?":" and c.post_id=?";
             args.add(Math.abs(parent));
@@ -68,6 +70,7 @@ class Contributions {
         }
         int targetPage=page;
         if(kind.equals("COMMENT") && focus>0){
+            // 按编号倒序定位评论。计数包含目标本身，减一后再整除，页尾的评论才不会落到下一页。
             long newer=store.count("select count(*) from contribution c where "+VISIBLE+" and c.kind='COMMENT' and "
                 +(parent>0?"c.event_id=?":"c.post_id=?")+" and c.id>=?",Math.abs(parent),focus);
             if(newer>0) targetPage=(int)Math.max(1,(newer-1)/size+1);
@@ -91,6 +94,7 @@ class Contributions {
         Long event=null,post=null;
         boolean comment=kind.equals("COMMENT");
         if(comment){
+            // FOR SHARE 将父记录的可见性校验与评论插入放在同一事务中，避免校验后父记录被隐藏或删除。
             long parent=d.path("parent").asLong();
             if(parent>0) {
                 event=parent;
@@ -104,6 +108,7 @@ class Contributions {
         long id=store.insert("insert into contribution(author,kind,event_id,post_id,title,body,url) values(?,?,?,?,?,?,?)",
             author,kind,event,post,text(d,"title",250,!comment),text(d,"body",comment?3000:10000,true),url(d,false));
         if(kind.equals("REPORT")){
+            // 合并单值 eventId 和数组 eventIds。TreeSet 去重后按主键升序加锁，避免不同提交顺序造成锁顺序不一致。
             Set<Long> eventIds=new TreeSet<>();
             for(var n:d.path("eventIds")) if(n.isIntegralNumber()) eventIds.add(n.asLong());
             if(d.hasNonNull("eventId") && d.path("eventId").isIntegralNumber()) eventIds.add(d.path("eventId").asLong());
@@ -125,6 +130,7 @@ class Contributions {
     @PatchMapping("/contributions/{id}")
     @Transactional
     void modify(@PathVariable long id,@RequestBody JsonNode data){
+        // 在同一次锁定读中校验作者、可见性和内容类型。后续 UPDATE 仅按 id 定位，依赖此处的校验。
         String kind=db.queryForObject("select kind from contribution where id=? and author=? and visibility='VISIBLE' and kind<>'REPORT' for update",String.class,id,uid());
         if(data.path("delete").asBoolean()){
             // 作者本人删除走标记删除；若已有举报记录，物理删除由管理员端完成。

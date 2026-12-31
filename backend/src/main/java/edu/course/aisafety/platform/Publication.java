@@ -11,6 +11,7 @@ import java.util.*;
 import static edu.course.aisafety.platform.Store.*;
 import static edu.course.aisafety.platform.Sessions.uid;
 
+/** 发布相关写操作共用事务，避免 incident、incident_tag、revision 和 notice 只写入一部分。 */
 @RestController
 @RequestMapping("/api/admin/events")
 @Transactional
@@ -31,6 +32,10 @@ class Publication {
         check(Set.of("日","月","年","估计").contains(value),"时间精度无效");
         return value;
     }
+    /**
+     * 将编辑表单、历史快照和种子数据转换成相同的存储格式，供写入和差异比较共用。
+     * @param publishing 首次发布、公开修订和恢复版本时均为 true，草稿保存时为 false
+     */
     ObjectNode normalize(JsonNode data,boolean publishing){
         ObjectNode doc=store.mapper.createObjectNode();
         doc.put("title",text(data,"title",300,true));
@@ -63,6 +68,7 @@ class Publication {
         for(var n:nodes) timeline.addObject().put("date",date(n,"date",true)).put("precision",precision(n))
             .put("title",text(n,"title",250,true)).put("body",text(n,"body",2000,false)).put("url",url(n,false));
         var tags=doc.putArray("tags");
+        // 表单传标签编号，历史快照保存完整标签对象。统一按编号去重、排序，便于比较两次提交。
         var ids=new TreeSet<Long>();
         for(var tag:data.path("tags")) ids.add(tag.path("id").asLong(tag.asLong()));
         check(ids.size()<=32,"最多选择 32 个标签");
@@ -83,6 +89,7 @@ class Publication {
         check(!publishing || (hasThreat && !sources.isEmpty()),"发布需要威胁类型和至少一个来源");
         return store.json(doc.toString());
     }
+    // 快照保留当时的标签名称，关联表只反映当前选择，供筛选和订阅匹配使用。
     void links(long id,JsonNode doc){
         db.update("delete from incident_tag where event_id=?",id);
         for(var t:doc.path("tags")) db.update("insert into incident_tag values(?,?)",id,t.get("id").asLong());
@@ -96,6 +103,10 @@ class Publication {
         store.audit(uid(),"新建草稿",id,"");
         return Map.of("id",id,"rowVersion",0);
     }
+    /**
+     * FOR UPDATE 只能串行化事务内的写入，无法识别在事务开始前就已过期的编辑副本。
+     * 取锁后必须用最新的 row_version 校验请求。后续写入须与本次加锁处于同一事务。
+     */
     private Map<String,Object> lock(long id,JsonNode data){
         var row=db.queryForMap("select * from incident where id=? for update",id);
         conflict(data.path("rowVersion").asInt(-1)==(int)row.get("row_version"));
@@ -117,15 +128,22 @@ class Publication {
     public Object restore(@PathVariable long id,@PathVariable int number,@RequestBody JsonNode data){
         var row=lock(id,data);
         check("PUBLISHED".equals(row.get("status")),"仅已发布事件可恢复版本");
+        // 旧快照作为 write 的输入，原版本号写入 restored_from。不能直接回退 revision，否则会与已有快照冲突。
         var old=store.json(db.queryForObject("select snapshot from revision where event_id=? and number=?",String.class,id,number));
         return write(id,row,old,data,number,false);
     }
+    /**
+     * 首次发布、编辑和版本恢复共用写入路径。调用方须先锁定目标记录并传入锁定后的行数据。
+     * @param restored 恢复来源的修订号，普通保存和首次发布传 null
+     * @param first 仅草稿首次转为已发布时为 true，此时才设置 published_at
+     */
     private Object write(long id,Map<String,Object> row,JsonNode doc,JsonNode data,Integer restored,boolean first){
         boolean visible=first || "PUBLISHED".equals(row.get("status"));
         var d=normalize(doc,visible);
         if(restored!=null) check(d.path("tags").equals(doc.path("tags")),"标签名称或分类已变化，无法原样恢复");
         String note=first?"首次发布":text(data,"changeNote",500,visible);
         if(visible && !first) check(!d.equals(store.json(row.get("document"))),"公开内容没有变化");
+        // row_version 用于并发校验，每次写入都递增。revision 必须与快照编号一致，保存草稿时保持不变。
         int rev=(int)row.get("revision")+(visible?1:0);
         db.update("""
             update incident set title=?,summary=?,occurred_on=nullif(?,''),document=?,status=?,revision=?,
@@ -172,6 +190,7 @@ class Publication {
             check(target!=id && target>0,"请选择另一条已发布的事件");
             var dest=db.queryForMap("select * from incident where id=? and status='PUBLISHED' for update",target);
             var merged=store.json(dest.get("document"));
+            // 来源按 URL 去重。即使无新增来源、跳过目标事件的 write，仍须迁移 report_event 和 contribution。
             var urls=new HashSet<String>();
             for(var s:merged.get("sources")) urls.add(s.get("url").asText());
             for(var s:store.json(row.get("document")).get("sources")){

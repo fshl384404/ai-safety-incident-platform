@@ -43,6 +43,7 @@ final class SearchQueryParser {
     static List<String> localTerms(String query) {
         String base = query;
         for (String stop : STOP_WORDS) base = base.replace(stop, " ");
+        // 年份交给 resolveDates 处理，避免年份数字参与正文匹配和评分。
         base = EXPLICIT_YEAR.matcher(base).replaceAll(" ").strip();
 
         var domainKeys = new ArrayList<String>();
@@ -76,11 +77,13 @@ final class SearchQueryParser {
         }
         shortPieces.sort((a, b) -> Integer.compare(b.length(), a.length()));
 
+        // 最终只取前四个有效词。按插入顺序去重，让领域词和产品名优先于拆出的中文片段。
         var result = new LinkedHashSet<String>();
         result.addAll(domainKeys);
         result.addAll(ascii);
         result.addAll(firstSynonyms);
         result.addAll(shortPieces);
+        // 窗口宽度为 4、步长为 3，保留一个重叠字符，减少切分边界对连续词组的影响。
         for (String lp : longPieces) {
             for (int i = 0; i + 4 <= lp.length(); i += 3) result.add(lp.substring(i, i + 4));
         }

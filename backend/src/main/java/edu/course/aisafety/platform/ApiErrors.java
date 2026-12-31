@@ -6,6 +6,7 @@ import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
 import java.util.Map;
 
+/** 将业务异常和数据访问异常映射为 HTTP 状态码及 message 字段，与前端 api.js 的错误解析约定一致。 */
 @RestControllerAdvice
 class ApiErrors {
     @ExceptionHandler(ResponseStatusException.class)

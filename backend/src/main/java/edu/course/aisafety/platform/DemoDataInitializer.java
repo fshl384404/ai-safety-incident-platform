@@ -5,7 +5,7 @@ import org.springframework.boot.CommandLineRunner;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
-/** 协调本地演示数据初始化，并保证初始化步骤处于同一事务中。 */
+/** 先同步表结构，再导入种子数据。MySQL 的 DDL 会隐式提交，不能依赖外层事务回滚结构变更。 */
 @Component
 class DemoDataInitializer implements CommandLineRunner {
     private final Store store;

@@ -72,6 +72,7 @@ class RelatedEventService {
             ((Number)row.get("id")).longValue(),(String)row.get("name"),(String)row.get("kind")));
         if(base.isEmpty()) return List.of();
 
+        // EXISTS 负责筛出有交集的候选，外层 JOIN 要取齐候选的全部有效分类标签，否则会低估 Jaccard 分母。
         String placeholders=String.join(",",Collections.nCopies(base.size(),"?"));
         var params=new ArrayList<Object>(); params.add(id); params.addAll(base.keySet());
         String sql="select i.id,coalesce(nullif(json_unquote(i.document->'$.titleZh'),''),i.title) title,"+

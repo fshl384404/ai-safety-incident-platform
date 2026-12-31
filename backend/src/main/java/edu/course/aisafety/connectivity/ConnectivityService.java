@@ -40,7 +40,7 @@ public class ConnectivityService {
         return databaseProbe;
     }
 
-    // 健康检查有独立的等待上限，业务查询仍按连接池的配置执行。
+    // get 超时只结束本次等待，不取消共享查询。下次探测可复用尚未完成的任务，避免阻塞时堆积新查询。
     private boolean awaitDatabase(FutureTask<Boolean> probe) {
         try {
             return probe.get(1, TimeUnit.SECONDS);

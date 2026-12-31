@@ -26,6 +26,7 @@ const currentKey=()=>location.pathname+location.search
 function rememberScroll(){scrollPositions.set(currentKey(),window.scrollY)}
 function restoreScroll(y){
  const target=Math.max(0,y||0)
+ // 路由切换后首帧可能还没有列表数据。按页面实际高度判定是否可恢复，延后重试以覆盖异步渲染。
  const apply=()=>{if(target===0||document.documentElement.scrollHeight>=target)window.scrollTo(0,target)}
  requestAnimationFrame(apply)
  setTimeout(apply,180)
@@ -72,6 +73,7 @@ export async function api(url,body,method=body===undefined?'GET':'POST',signal){
  const call=async()=>{
   const ctl=new AbortController()
   const timer=setTimeout(()=>ctl.abort(),90000)
+  // 外部 signal 和超时定时器都会触发 ctl.abort()。捕获 AbortError 后靠外部 signal 区分取消与超时。
   const forward=()=>ctl.abort()
   if(signal){if(signal.aborted)ctl.abort();else signal.addEventListener('abort',forward,{once:true})}
   try{return await fetch('/api/'+url,{method,signal:ctl.signal,
@@ -88,6 +90,7 @@ export async function api(url,body,method=body===undefined?'GET':'POST',signal){
  }
  let res=await call()
  if(signal?.aborted)throw Object.assign(Error('已取消'),{cancelled:true,aborted:true})
+ // 会话切换可能使 CSRF 令牌失效。刷新后只重试一次，避免会话接口递归调用自身。
  if(res.status===403 && url!=='session'){await session();if(signal?.aborted)throw Object.assign(Error('已取消'),{cancelled:true,aborted:true});res=await call()}
  const data=await res.text()
  let result
@@ -152,6 +155,10 @@ export async function follow(t){
   return true
  }catch(e){msg(e.message);return false}
 }
+/**
+ * watch 跟踪 url() 读取的响应式依赖。返回空地址时暂停查询并保留上次成功的数据。
+ * abort 无法撤销已经排队的回调，因此通过 seq 限制只有最新请求能写入数据、错误和加载状态。
+ */
 export function results(url){
  const data=ref({items:[],total:0,pages:1,page:1}),error=ref(''),pending=ref(false)
  let seq=0,controller=null

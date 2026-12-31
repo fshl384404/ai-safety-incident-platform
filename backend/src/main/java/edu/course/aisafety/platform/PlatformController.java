@@ -29,6 +29,7 @@ class PlatformController {
         return cache.facets();
     }
 
+    /** 由经过权限校验的请求路径决定查询范围。公开路径忽略客户端传入的 status，强制限定为 PUBLISHED。 */
     @GetMapping({"/events","/admin/events"})
     Object events(@RequestParam Map<String,String> filters,@RequestParam(defaultValue="1") int page,
                   @RequestParam(defaultValue="20") int size,jakarta.servlet.http.HttpServletRequest request){
@@ -46,6 +47,7 @@ class PlatformController {
             sql+=" and (locate(?,coalesce(nullif(json_unquote(document->'$.titleZh'),''),title))>0 or locate(?,coalesce(nullif(json_unquote(document->'$.summaryZh'),''),summary))>0 or locate(?,title)>0 or locate(?,summary)>0 or locate(?,lower(cast(document as char)))>0)";
             params.addAll(List.of(keyword,keyword,keyword,keyword,keyword.toLowerCase(Locale.ROOT)));
         }
+        // year 约束 occurred_on，from 和 to 约束 published_at。两组条件允许同时出现。
         if(filters.containsKey("year") && !filters.get("year").isBlank()){
             LocalDate start=LocalDate.of(Integer.parseInt(filters.get("year")),1,1);
             sql+=" and occurred_on>=? and occurred_on<?";
@@ -61,6 +63,7 @@ class PlatformController {
         }
         for(String key:List.of("from","to")){
             if(!filters.getOrDefault(key,"").isEmpty()){
+                // 将截止日转换为次日零点之前，包含截止日当天所有时刻。
                 LocalDate day=LocalDate.parse(filters.get(key));
                 sql+=key.equals("from")?" and published_at>=?":" and published_at<?";
                 params.add(key.equals("from")?day:day.plusDays(1));
@@ -80,6 +83,7 @@ class PlatformController {
             case "relevance" -> {params.add(keyword); yield "(locate(?,coalesce(nullif(json_unquote(document->'$.titleZh'),''),title))>0) desc,";}
             default -> "";
         };
+        // 发布时间相同的记录按唯一编号排序，避免翻页时同一批记录顺序不定。
         var result=store.list(sql+"published_at desc,id desc",params,page,size);
         var items=(List<Map<String,Object>>)result.get("items");
         for(var item:items){
@@ -112,6 +116,7 @@ class PlatformController {
     Object statistics(){
         return cache.statistics();
     }
+    // admin 同时控制状态过滤和额外字段投影。公开子资源先调用 event(id,false)，复用主记录的可见性检查。
     Map<String,Object> event(long id,boolean admin){
         var row=db.queryForMap("select id,document,published_at publishedAt,updated_at updatedAt,revision,status,seed_id seedId"+
             (admin?",row_version rowVersion,merged_into mergedInto":"")+" from incident where id=?"+(admin?"":" and status='PUBLISHED'"),id);
@@ -138,6 +143,7 @@ class PlatformController {
             db.update("insert into subscription values(?,?) on duplicate key update user_id=user_id",uid(),id);
         }else db.update("delete from subscription where user_id=? and tag_id=?",uid(),id);
     }
+    // 两张表独立生成主键，合并后用 (source, id) 唯一定位。分页必须在 UNION ALL 外层执行。
     @GetMapping("/notices")
     Object notices(@RequestParam(defaultValue="1") int page){
         return store.list("""
@@ -155,6 +161,7 @@ class PlatformController {
     @PostMapping("/notices/{id}")
     void read(@PathVariable long id,@RequestBody(required=false) JsonNode data){
         boolean msg=data!=null && "MSG".equals(data.path("type").asText());
+        // 编号 0 表示将当前用户的两类通知全部标为已读。
         if(id==0){
             db.update("update notice set seen=1 where user_id=?",uid());
             db.update("update user_message set seen=1 where user_id=?",uid());

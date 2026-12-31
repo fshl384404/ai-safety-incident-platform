@@ -36,6 +36,7 @@ class ModerationController {
         long author=((Number)rows.get(0).get("author")).longValue();
         String title=String.valueOf(rows.get(0).get("title"));
         check(data.path("events").size()<=20,"最多关联 20 条事件");
+        // 表单提交的是完整关联列表。先清除旧关联，任一新事件校验失败时由事务整体回滚。
         db.update("delete from report_event where report_id=?",id);
         for(var item:data.path("events")){
             long event=item.asLong();
@@ -114,6 +115,7 @@ class ModerationController {
                 var frows=db.queryForList("select target from complaint where id=?",id);
                 check(!frows.isEmpty(),"举报单不存在");
                 long target=((Number)frows.get(0).get("target")).longValue();
+                // id 是举报单主键，target 是被举报内容的主键。按 target 操作会影响同一内容的其他举报。
                 switch(mode){
                     case "hide" -> {
                         var crows=db.queryForList("select author,kind,title,body from contribution where id=?",target);
@@ -148,6 +150,7 @@ class ModerationController {
             }
             case "tags" -> {
                 if(data.path("delete").asBoolean()){
+                    // 删除前检查 incident_tag 和 subscription 两处外键。存在引用时只更新 active，保留原主键。
                     long used=store.count("select (select count(*) from incident_tag where tag_id=?) + (select count(*) from subscription where tag_id=?)",id,id);
                     if(used>0){
                         check(db.update("update tag set active=false where id=?",id)==1,"标签不存在");

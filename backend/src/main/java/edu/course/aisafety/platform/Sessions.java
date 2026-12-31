@@ -26,6 +26,7 @@ class Sessions {
     private final StringRedisTemplate redis;
     static final BCryptPasswordEncoder bcrypt=new BCryptPasswordEncoder();
     private final Map<String,long[]> localAuthBuckets=new java.util.concurrent.ConcurrentHashMap<>();
+    // Identity 只记录登录时的 generation 快照。SessionSecurity 将其与账号当前值比较，统一失效旧会话。
     record Identity(long id,int generation){}
     static long uid(){return ((Identity)SecurityContextHolder.getContext().getAuthentication().getPrincipal()).id();}
     /** 当前登录用户编号；未登录（匿名访问）时返回 null，供公开接口判断身份。 */
@@ -36,6 +37,7 @@ class Sessions {
     }
     Sessions(AccountMapper users,Store store,StringRedisTemplate redis){this.users=users;this.store=store;this.redis=redis;}
 
+    // 匿名请求也要调用 getToken() 取得登录、注册所需的 CSRF 令牌。me() 依赖已认证的 Principal。
     @GetMapping("/session")
     Object session(CsrfToken token,java.security.Principal p){
         var data=new HashMap<String,Object>();
@@ -51,6 +53,7 @@ class Sessions {
             + store.count("select count(*) from user_message where user_id=? and seen=false",uid()));
         return m;
     }
+    // BCrypt 的输入上限按字节计算，中文等多字节字符不能只按字符串长度判断。
     static String password(JsonNode data){
         String v=data.path("password").asText("");
         check(!v.isBlank() && v.length()>=8 && v.getBytes(java.nio.charset.StandardCharsets.UTF_8).length<=72,"密码至少 8 位，最多 72 字节");
@@ -62,6 +65,7 @@ class Sessions {
         String ip=req.getRemoteAddr();
         long n;
         try{
+            // 分钟编号决定计数窗口，两分钟的过期时间只用于回收旧计数。
             String bucket="ais:auth:"+ip+":"+window;
             Long v=redis.opsForValue().increment(bucket);
             if(v==null) throw new IllegalStateException("redis unavailable");
@@ -90,8 +94,10 @@ class Sessions {
             try { store.insert("insert into app_user(username,email,nickname,password_hash) values(?,?,?,?)",name,email,name,bcrypt.encode(password(data))); }
             catch(org.springframework.dao.DuplicateKeyException e){ throw new ResponseStatusException(HttpStatus.CONFLICT,"用户名或邮箱已经注册"); }
         }
+        // 注册成功后也通过这一步完成登录。用户名不允许包含 @，因此可以据此识别邮箱。
         var user=users.selectOne(new QueryWrapper<AccountMapper.Account>().eq(name.contains("@")?"email":"username",name));
         check(user!=null && user.enabled && bcrypt.matches(data.path("password").asText(),user.passwordHash),"账号或密码错误，或账号已停用");
+        // 认证成功后让原会话失效，再显式保存新建的 SecurityContext，避免沿用认证前的会话标识。
         req.getSession().invalidate();
         var context=SecurityContextHolder.createEmptyContext();
         context.setAuthentication(new UsernamePasswordAuthenticationToken(new Identity(user.id,user.generation),null,List.of(new SimpleGrantedAuthority("ROLE_"+user.role))));

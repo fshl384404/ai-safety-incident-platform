@@ -54,6 +54,7 @@ export function useAccountSettings() {
       rawCompare: true, maxLength: 60, danger: true, confirmText: '确认注销',
       validate: value => value === user.username ? '' : '用户名不匹配'
     })
+    // await 期间 session() 可能替换 state.user。提交 DELETE 前核对账号 id，避免沿用其他会话的确认结果。
     if (typed !== user.username || state.user?.id !== user.id) return
     try {
       await api('me', {}, 'DELETE')

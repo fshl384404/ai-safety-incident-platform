@@ -25,6 +25,7 @@ watch(evSearch,v=>{
 })
 function addEvent(e){if(!selectedEvents.value.some(s=>s.id===e.id))selectedEvents.value.push({id:e.id,title:e.title});evSearch.value='';evOptions.value=[]}
 function removeEvent(id){selectedEvents.value=selectedEvents.value.filter(e=>e.id!==id)}
+// 组件跨子路由复用。仅在离开 new 路由时重置预填标记，防止重复追加 URL 中的事件。
 let prefillDone=false
 watch(()=>props.id,async v=>{
  if(v!=='new'){prefillDone=false;return}
@@ -44,6 +45,7 @@ function turn(n){page.value=n;window.scrollTo({top:0,behavior:'smooth'})}
 function host(u){try{return new URL(u).host.replace(/^www\./,'')}catch{return ''}}
 async function loadCounts(){
  try{
+  // 这里只消费分页结果的 total。size=1 限制返回的明细行数，三个查询均不带列表关键词。
   const [a,b,c]=await Promise.all([
    api('feed?kind=REPORT&size=1'),
    api('feed?kind=REPORT&size=1&state='+encodeURIComponent('待审核')),

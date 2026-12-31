@@ -13,6 +13,7 @@ watch(()=>adminMod.open,async open=>{
  if(!open)return
  const item=adminMod.item||{}
  note.value=item.answer||''
+ // 弹窗关闭不会卸载组件，下一次打开时必须清空之前的响应式引用。
  flags.value=[];events.value=[];evSearch.value='';evMatches.value=[];detail.value=null
  try{
   flags.value=await api('admin/complaints?target='+item.id)
@@ -25,6 +26,7 @@ watch(()=>adminMod.open,async open=>{
 },{immediate:true})
 
 watch(evSearch,v=>{
+ // 清空输入也会递增序号，防止旧搜索返回后重新填充候选列表。
  const kw=v.trim(),seq=++evSeq
  clearTimeout(evTimer);evMatches.value=[]
  if(!kw)return
@@ -52,6 +54,7 @@ async function finish(action){
  const item=adminMod.item,kind=adminMod.kind
  try{
   if(action==='save'){
+   // 后端先删除再重建 report_event，必须发送完整的事件编号集合，不能只传新增项。
    await api('admin/reports/'+item.id,{reason:note.value.trim(),events:events.value.map(e=>e.id)})
    msg('已保存')
   }else if(action==='hide'||action==='restore'){

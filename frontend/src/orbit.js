@@ -2,7 +2,7 @@ const {cos,sin,PI}=Math, TAU=PI*2
 const modes=[[.38,.3,.05],[1.78,.7,.28],[3.16,.46,-.18],[4.9,.13,.48]]
 
 function ring(c,t,a,b,k,lift,distort){
- // Build the centre line and two rotating normal vectors once per frame.
+ // 每帧只计算一次中心线。rows 的前三对数值依次对应基准坐标、线性偏移和二次偏移，供 strand 复用。
  const segments=172,rows=[]
  for(let j=0;j<=segments;j++){
   const u=j*TAU/segments, v=2*u+t*.79+a
@@ -15,7 +15,7 @@ function ring(c,t,a,b,k,lift,distort){
   const ay=sin(u)*z*.83+92*sin(w)
   rows.push([X,Y,ax,ay,22*sin(w*2),32*cos(w*2),sin(v),cos(v)])
  }
- // Ink density and a travelling glint give the filaments their depth.
+ // 主线和高光复用同一条采样路径，通过偏移量、线宽和透明度区分各层。
  c.save()
  c.rotate(-.46+k*.38+lift*.15)
  c.scale(1.13+distort*.05,.805-distort*.12)
@@ -58,7 +58,7 @@ function ring(c,t,a,b,k,lift,distort){
  c.restore()
 }
 
-// All event subscriptions are scoped to one mounted feature.
+// 每个轮播实例独立管理动画和监听器，组件卸载时由 dispose 统一释放。
 export function orbit(art,canvas,initial){
  const ctx=canvas.getContext('2d')
  const form=[...modes[initial]]

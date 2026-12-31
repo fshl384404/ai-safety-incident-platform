@@ -28,6 +28,7 @@ async function login(){
  try{
   await api('auth/'+(register.value?'register':'login'),auth.value)
   await session()
+  // auth 的监听器会清空 afterLogin，先取出回调并清除引用，避免下一次登录重复执行。
   const next=state.afterLogin
   state.afterLogin=null;state.authHint='';state.auth=false
   msg('欢迎，'+state.user.nickname)
@@ -38,6 +39,7 @@ async function login(){
  finally{busy.value=false}
 }
 let timer
+// 定时器与 visibilitychange 共用此入口，隐藏标签页不轮询，恢复可见时主动同步一次。
 function syncWhenVisible(){if(state.user && !document.hidden)session().catch(()=>{})}
 onMounted(()=>{
  init()

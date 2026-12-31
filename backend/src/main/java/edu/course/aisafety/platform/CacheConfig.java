@@ -50,6 +50,7 @@ class CacheConfig implements CachingConfigurer {
 
     @Override
     public KeyGenerator keyGenerator() {
+        // 标签和统计都是无参查询，各自用缓存名前缀区分，键名统一为 published。
         return (target, method, params) -> params.length == 0 ? "published" : SimpleKeyGenerator.generateKey(params);
     }
 

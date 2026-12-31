@@ -43,6 +43,7 @@ const gridCols=computed(()=>({
 }[tab.value]||'minmax(0,1fr)'))
 
 const {data,error,pending,load}=results(()=>{
+ // 广播由 useBroadcasts 单独请求。返回空字符串让 results 取消上一栏目尚未完成的列表请求。
  if(tab.value==='broadcast')return ''
  const base=tab.value==='events'?'admin/events?':'admin/manage/'+tab.value+'?'
  const params={page:page.value,q:q.value}
@@ -123,6 +124,7 @@ const { bcast, bcastList, bcastBusy, sendBroadcast } = useBroadcasts(tab)
 function itemHref(r){return contentHref(r.kind,r.id,r.postId,r.eventId)}
 function flagHref(r){return contentHref(r.kind,r.target,r.postId,r.eventId)}
 function openContent(row){openAdminMod(row,row.kind,reloadAll)}
+// openAdminMod 接收的是内容主键，举报行必须把 target 映射为 id，不能直接传入整行。
 function openFlagTarget(r){
  openAdminMod({id:r.target,kind:r.kind,title:r.title,body:r.body,url:r.url,visibility:r.visibility,postId:r.postId,eventId:r.eventId,cauthor:r.cauthor},r.kind,reloadAll)
 }
@@ -137,6 +139,7 @@ function jumpAudit(r){
  if(area==='broadcast'){changeTab('broadcast');return}
  flashId.value=ref
  tab.value=area
+ // flags 的空筛选值仅查询 result 为 null 的记录，按审计目标定位时需显式传 all。
  status.value=area==='flags'?'all':''
  page.value=1
  qInput.value=ref>0?String(ref):''

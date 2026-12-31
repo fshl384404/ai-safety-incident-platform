@@ -42,7 +42,7 @@ import static edu.course.aisafety.platform.Store.check;
 import static edu.course.aisafety.platform.SearchQueryParser.localTerms;
 import static edu.course.aisafety.platform.SearchQueryParser.resolveDates;
 
-/** 面向公开事件库的自然语言搜索助手：数据库先召回候选，再通过 SSE 真流式输出模型摘要。 */
+/** JSON 和 SSE 接口共用 retrieve。数据库决定候选及排序，模型只参与空结果扩词和候选摘要生成。 */
 @RestController
 @RequestMapping("/api/search-assistant")
 class SearchAssistant {
@@ -99,6 +99,7 @@ class SearchAssistant {
         response.setHeader("X-Accel-Buffering", "no");
 
         SseEmitter emitter = new SseEmitter(SSE_TIMEOUT_MS);
+        // Servlet 回调和流式任务运行在不同线程。通过 AtomicBoolean 传递取消信号，在读取分片和发送前检查。
         var cancelled = new AtomicBoolean(false);
         emitter.onTimeout(() -> cancelled.set(true));
         emitter.onCompletion(() -> cancelled.set(true));
@@ -114,6 +115,7 @@ class SearchAssistant {
             DateRange dates = searchContext.dates();
             List<String> terms = searchContext.terms();
             List<Map<String, Object>> events = searchContext.events();
+            // meta 独立携带完整候选集。后续 delta 和 done 仅更新摘要状态，模型调用失败无需重复检索。
             if (!send(emitter, "meta", Map.of("query", question, "keywords", terms, "dateRange", dates.asMap(), "events", events), cancelled)) return;
 
             if (events.isEmpty()) {
@@ -308,7 +310,11 @@ class SearchAssistant {
         }
     }
 
-    /** 真流式调用：按 SSE 行逐条读取上游 delta.content 并即时回调，避免整段缓冲。 */
+    /**
+     * 按上游 SSE 的 data 行提取增量，在当前任务中同步调用 onToken，并拼接完整响应。
+     * @param cancelled 协作式取消标记，在读取循环中检查，不会中断正在阻塞的网络读取
+     * @return 拼接后的摘要。取消、请求失败或未收到有效内容时可返回 null
+     */
     String callModelStream(String system, String prompt, AtomicBoolean cancelled, Consumer<String> onToken) {
         if (!modelConfigured()) return null;
         try {
@@ -346,6 +352,7 @@ class SearchAssistant {
                 }
             }
             if (cancelled.get()) return null;
+            // 部分模型服务收到流式请求仍返回完整 JSON，此时把整段摘要作为一次增量发送。
             if (!sawSse && !nonSse.isEmpty()) {
                 String fallback = parseModelResponse(nonSse.toString());
                 if (fallback != null && !fallback.isBlank()) onToken.accept(fallback);

@@ -27,6 +27,7 @@ class PlatformCache {
     @Cacheable("facets")
     public Map<String, Object> facets() {
         var out = new LinkedHashMap<String, Object>();
+        // 左连接保留尚未使用的启用标签。停用标签仅在仍有公开事件引用时出现在筛选列表中。
         out.put("items", new ArrayList<>(db.queryForList("""
             select t.id,t.name,t.kind,t.active,count(i.id) total from tag t
             left join incident_tag it on it.tag_id=t.id
@@ -53,6 +54,7 @@ class PlatformCache {
             where i.status='PUBLISHED' and t.active
             group by t.id order by total desc,t.name,t.id
             """));
+        // 统计页只计入公开事件实际使用的启用标签，因此数量可能与筛选列表不同。
         overview.put("totalTags", tags.size());
         var totalSources = new java.math.BigDecimal(overview.get("totalSources").toString());
         var totalEvents = new java.math.BigDecimal(overview.get("totalEvents").toString());

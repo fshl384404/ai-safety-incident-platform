@@ -11,6 +11,7 @@ use([BarChart,LineChart,PieChart,GridComponent,TooltipComponent,SVGRenderer])
 const metrics={totalEvents:'事件',totalTags:'在用标签',totalSources:'来源链接',avgSources:'平均来源数'}
 const groups={years:'事件发生年份',threats:'威胁类型',vendors:'供应商 · 前十',models:'模型 · 前十'}
 const data=ref(null),error=ref(''),elements={},charts=[]
+// 将图表维度映射到 Home.vue 的筛选键。威胁类型使用 threatTagId，供应商和模型共用 tagId。
 function browse(key,row){
  const filter=key==='years'?{year:String(row.label)}:key==='threats'?{threatTagId:String(row.id)}:{tagId:String(row.id)}
  sessionStorage.setItem('catalog',JSON.stringify(filter))
@@ -19,6 +20,7 @@ function browse(key,row){
 const colors=['#284fff','#098681','#7056cc','#e29c32','#dc6672','#398fc1','#7b9a42','#a56a9e','#5c789e','#bd7548','#668a9a','#ae9d45','#8e75ba','#3a977d']
 function draw(el,key,rows){
  const years=key==='years',threats=key==='threats'
+ // SQL 按年份分组会跳过零记录年份。先补齐年份，再用同一份 lineRows 生成横轴和数据点索引。
  const lineRows=years?(()=>{
   const counts=new Map(rows.map(r=>[Number(r.label),r.total]))
   const first=Number(rows[0].label),last=Number(rows.at(-1).label)
@@ -60,6 +62,7 @@ async function load(){
  error.value=''
  try{
   data.value=await api('statistics')
+  // 统计数据到达后模板才会创建图表容器，等 DOM 更新完再初始化 ECharts。
   await nextTick()
   for(const key in groups)if(elements[key])draw(elements[key],key,data.value[key])
  }catch(e){dispose();error.value=e.message}

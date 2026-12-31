@@ -27,6 +27,7 @@ const noticePage=ref(1)
 const {data:noticeData,error:noticeError,pending:noticePending,load:loadNotices}=results(()=>sub.value==='notices'?'notices?page='+noticePage.value:'')
 async function readNotice(n){
  try{
+  // 联合查询返回 source，已读接口接收 type。两张表的主键独立生成，漏传 MSG 会更新 notice 表。
   await api('notices/'+n.id,n.source==='MSG'?{type:'MSG'}:{})
   await session()
   const link=n.link||(n.eventId?'/events/'+n.eventId:null)

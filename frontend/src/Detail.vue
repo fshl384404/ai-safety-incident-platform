@@ -21,6 +21,7 @@ const navItems=computed(()=>[
 ])
 const activeNav=ref('overview')
 let scrollRaf=0
+// 用 scrollRaf 合并同一帧的滚动事件，避免在每个事件中重复读取章节的布局信息。
 function onScrollSpy(){
  if(scrollRaf)return
  scrollRaf=requestAnimationFrame(()=>{
@@ -43,8 +44,10 @@ function jump(id){
  window.scrollTo({top,behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'})
 }
 
+// 将不同结构的字段归一为字符串数组，再比较相邻快照。数组顺序也参与差异判断。
 function lines(doc,k){const v=doc?.[k];if(!v)return [];return Array.isArray(v)?v.map(x=>k==='tags'?x.kind+' · '+x.name:[x.date,x.precision,x.name,x.title,x.body,x.url].filter(Boolean).join(' · ')):String(v).split('\n')}
 const changes=computed(()=>selectedVersion.value>1?Object.keys(fields).map(k=>({label:fields[k],before:lines(previous.value,k),after:lines(current.value,k)})).filter(x=>JSON.stringify(x.before)!==JSON.stringify(x.after)):[])
+// 当前版本复用详情响应。snapCache 只用版本号作键，依赖 App.vue 以事件 id 为 key 重建组件。
 async function snapshotOf(number){
  if(number===item.value.revision)return item.value.document
  if(snapCache.has(number))return snapCache.get(number)
@@ -53,6 +56,7 @@ async function snapshotOf(number){
  return doc
 }
 async function loadVersion(number){
+ // 每次切换都并发读取当前和上一版。成功、异常和 finally 都要校验序号，防止旧请求改写新状态。
  const seq=++versionSeq
  selectedVersion.value=number
  versionLoading.value=true
@@ -88,6 +92,7 @@ function openTag(t){
  go('home?'+new URLSearchParams({[key]:String(t.id)}).toString())
 }
 async function toggleFollow(t){await follow(t)}
+// 路径中的 selectedVersion 是恢复来源。请求体中的 rowVersion 必须从当前记录读取，不能用历史版本号替代。
 async function restore(){
  const reason=await promptDialog({title:'恢复此版本',label:'说明',multiline:true,maxLength:450})
  if(!reason)return

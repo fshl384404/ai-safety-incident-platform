@@ -17,6 +17,7 @@ class Messages {
     }
 
     int broadcast(String title, String body) {
+        // INSERT ... SELECT 按接收者生成独立记录，各账号分别维护 seen，受影响行数即发送人数。
         int sent = store.db.update("""
             insert into user_message(user_id,kind,title,body)
             select id,'BROADCAST',?,? from app_user where enabled=true and role='USER'

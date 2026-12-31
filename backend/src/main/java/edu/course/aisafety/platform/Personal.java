@@ -115,6 +115,7 @@ class Personal {
     @Transactional
     Object favorite(@PathVariable long eventId,@RequestBody JsonNode data){
         boolean saved=data.path("saved").asBoolean();
+        // 复合主键 (user_id, event_id) 保证唯一。重复插入时执行空更新，保留首次收藏的 created_at。
         if(saved){
             check(store.count("select count(*) from incident where id=? and status='PUBLISHED'",eventId)>0,"事件不存在或未发布");
             db.update("insert into favorite(user_id,event_id) values(?,?) on duplicate key update user_id=user_id",uid(),eventId);
@@ -134,6 +135,7 @@ class Personal {
     void record(@RequestBody JsonNode data){
         long eventId=data.path("eventId").asLong();
         check(store.count("select count(*) from incident where id=? and status='PUBLISHED'",eventId)>0,"事件不存在或未发布");
+        // 与收藏使用相同的复合主键，但冲突时刷新 viewed_at，历史列表便可按最近访问时间排序。
         db.update("insert into view_history(user_id,event_id,viewed_at) values(?,?,now()) on duplicate key update viewed_at=now()",uid(),eventId);
     }
 

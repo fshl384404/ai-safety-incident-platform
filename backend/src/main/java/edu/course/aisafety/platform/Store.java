@@ -55,11 +55,16 @@ class Store {
         }
         return v;
     }
-    /** 统计总数时去掉最外层排序子句，避免 MySQL 为 count 子查询多做一次排序。 */
+    /** 按最后一个带空格的 ORDER BY 截断。调用方必须保证它属于外层查询，不能只在子查询内排序。 */
     static String withoutOrderBy(String sql){
         int idx=sql.toLowerCase(Locale.ROOT).lastIndexOf(" order by ");
         return idx>0 ? sql.substring(0,idx) : sql;
     }
+    /**
+     * 同一条查询分别用于统计总数和获取当前页，页码从 1 开始。
+     * @param sql 不含分页子句的查询，其中问号只能用作 JDBC 参数占位符
+     * @param params 按占位符顺序传入，排序表达式的参数必须排在筛选条件之后
+     */
     Map<String,Object> list(String sql,List<Object> params,int page,int size){
         check(page>0 && page<=100000 && size>0 && size<=100,"页码或每页条数无效");
         String bare=withoutOrderBy(sql);
