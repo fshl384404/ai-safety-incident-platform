@@ -45,7 +45,7 @@ class AdminQueryController {
                 sql+=" order by a.id desc";
             }
             case "users" -> {
-                sql="select id,username,nickname,enabled,role from app_user where 1=1";
+                sql="select id,username,nickname,enabled,deactivated,role from app_user where 1=1";
                 if(!q.isBlank()){sql+=" and (locate(lower(?),lower(username))>0 or locate(lower(?),lower(nickname))>0 or id=?)";args.add(q.trim());args.add(q.trim());args.add(parseIdOrMissing(q));}
                 sql+=" order by id desc";
             }

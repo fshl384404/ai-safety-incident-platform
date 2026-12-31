@@ -12,8 +12,11 @@ class Messages {
         if (title == null || title.isBlank()) return;
         String safeTitle = title.length() > 250 ? title.substring(0, 250) : title;
         String safeBody = body == null ? "" : (body.length() > 8000 ? body.substring(0, 8000) : body);
-        store.db.update("insert into user_message(user_id,kind,title,body,link) values(?,?,?,?,?)",
-            userId, kind, safeTitle, safeBody, link);
+        // 仍可审核已注销作者的历史内容，但不再为该账号创建通知。
+        store.db.update("""
+            insert into user_message(user_id,kind,title,body,link)
+            select id,?,?,?,? from app_user where id=? and deactivated=false
+            """, kind, safeTitle, safeBody, link, userId);
     }
 
     int broadcast(String title, String body) {

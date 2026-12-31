@@ -1,7 +1,9 @@
 package edu.course.aisafety.platform;
 
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
+import org.springframework.web.server.ResponseStatusException;
 import java.util.*;
 import static edu.course.aisafety.platform.Store.*;
 
@@ -80,12 +82,29 @@ class AdminOps {
         return openFlags;
     }
 
-    /** 彻底删除普通用户及其名下内容、举报、订阅与个人记录。 */
-    void deleteUser(long targetId, String reason) {
-        var rows = db.queryForList("select id,username,role from app_user where id=?", targetId);
+    // 删除会先清理多张关联表。先锁定账号行并检查注销状态，使注销和管理员写操作按顺序执行。
+    private Map<String,Object> lockEditableUser(long targetId) {
+        var rows = db.queryForList("select username,role,enabled,deactivated from app_user where id=? for update", targetId);
         check(!rows.isEmpty(), "用户不存在");
         var user = rows.get(0);
-        check(!"ADMIN".equals(user.get("role")), "管理员账号不可删除");
+        check("USER".equals(user.get("role")), "无法更改管理员账号");
+        if (Boolean.TRUE.equals(user.get("deactivated")))
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "账号已注销，无法操作");
+        return user;
+    }
+
+    void setUserEnabled(long targetId, boolean enabled, String reason) {
+        var user = lockEditableUser(targetId);
+        if (Boolean.valueOf(enabled).equals(user.get("enabled")))
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "账号状态已变化，请刷新后重试");
+        db.update("update app_user set enabled=?,generation=generation+1 where id=?", enabled, targetId);
+        SessionSecurity.clearUserCache();
+        store.audit(Sessions.uid(), enabled ? "启用用户" : "停用用户", targetId, reason);
+    }
+
+    /** 彻底删除普通用户及其名下内容、举报、订阅与个人记录。 */
+    void deleteUser(long targetId, String reason) {
+        var user = lockEditableUser(targetId);
         long actor = Sessions.uid();
 
         Set<Long> ids = new HashSet<>(db.queryForList("select id from contribution where author=?", Long.class, targetId));

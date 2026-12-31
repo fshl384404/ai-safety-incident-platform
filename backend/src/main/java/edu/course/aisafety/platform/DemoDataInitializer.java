@@ -23,7 +23,21 @@ class DemoDataInitializer implements CommandLineRunner {
 
     @Override @Transactional public void run(String... args)throws Exception {
         ensureColumns();
+        migrateDeactivatedAccounts();
         runSeedIfNeeded();
+    }
+
+    private void migrateDeactivatedAccounts(){
+        if(metaDone("account_deactivation_migrated")) return;
+        // 旧版注销会同时改写用户名、邮箱和昵称。三项必须与本行匹配，避免误判同名用户。
+        // 误启用的匿名记录也要禁用。迁移与标记同事务提交，后续启动直接读取显式状态。
+        store.db.update("""
+            update app_user set deactivated=true,enabled=false,generation=generation+1
+            where role='USER' and deactivated=false and generation>0
+              and username=concat('deleted_',id) and email=concat('deleted_',id,'@local.invalid')
+              and nickname='已注销用户' and avatar is null
+            """);
+        setMeta("account_deactivation_migrated");
     }
 
     /** 纯 DML 的种子初始化与标记判断（不含 DDL），便于事务内回归测试验证“删除不复活”。 */
@@ -61,6 +75,8 @@ class DemoDataInitializer implements CommandLineRunner {
         store.db.execute("drop table if exists event_reading");
         long avatar=store.count("select count(*) from information_schema.columns where table_schema=database() and table_name='app_user' and column_name='avatar'");
         if(avatar==0) store.db.execute("alter table app_user add column avatar varchar(20) null");
+        if(store.count("select count(*) from information_schema.columns where table_schema=database() and table_name='app_user' and column_name='deactivated'")==0)
+            store.db.execute("alter table app_user add column deactivated boolean not null default false");
         long cat=store.count("select count(*) from information_schema.columns where table_schema=database() and table_name='contribution' and column_name='category'");
         if(cat>0) store.db.execute("alter table contribution drop column category");
         long legacy=store.count("select count(*) from information_schema.columns where table_schema=database() and table_name='contribution' and column_name='labels'");

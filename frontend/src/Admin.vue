@@ -76,14 +76,25 @@ async function deleteFlagContent(row){
  if(!await confirmDialog({title:'确认删除',message:'删除后不可恢复。',confirmText:'删除',danger:true}))return
  act(()=>api('admin/manage/flags/'+row.id,{action:'delete'}),'已删除')
 }
+async function manageUser(row,body,tip){
+ if(row.deactivated||busy.value)return
+ await act(async()=>{
+  try{await api('admin/manage/users/'+row.id,body)}
+  catch(e){
+   // 列表加载后账号可能已自行注销，按服务端的最新状态重新决定可用操作。
+   await load()
+   throw e
+  }
+ },tip)
+}
 async function toggleUser(row){
- if(!row.enabled){act(()=>api('admin/manage/users/'+row.id,{enabled:true}),'已启用');return}
- if(!await confirmDialog({title:'停用账号',message:row.nickname,confirmText:'停用'}))return
- act(()=>api('admin/manage/users/'+row.id,{enabled:false}),'已停用')
+ const enabled=!row.enabled
+ if(!enabled&&!await confirmDialog({title:'停用账号',message:row.nickname,confirmText:'停用'}))return
+ await manageUser(row,{enabled},enabled?'已启用':'已停用')
 }
 async function deleteUser(row){
  if(!await confirmDialog({title:'删除用户',message:row.nickname+'（含其发布的内容）',confirmText:'删除',danger:true}))return
- act(()=>api('admin/manage/users/'+row.id,{delete:true}),'已删除')
+ await manageUser(row,{delete:true},'已删除')
 }
 async function transitionEvent(row,action){
  if(!await confirmDialog({title:action==='archive'?'归档事件':'恢复事件',message:row.title,confirmText:action==='archive'?'归档':'恢复'}))return
@@ -290,11 +301,14 @@ function kindShort(k){return k==='REPORT'?'报告':k==='POST'?'帖子':'评论'}
        <template v-else-if="tab==='users'">
         <div class="c-user">
          <span class="avatar">{{(r.nickname||r.username||'?').slice(0,1)}}</span>
-         <div><b>{{r.nickname}}</b><small>@{{r.username}} · #{{r.id}}</small></div>
+         <div><b>{{r.nickname}}</b><small><template v-if="!r.deactivated">@{{r.username}} · </template>#{{r.id}}</small></div>
         </div>
         <div class="c-st"><span class="badge" :class="r.role==='ADMIN'?'b-blue':'b-gray'">{{r.role==='ADMIN'?'管理员':'用户'}}</span></div>
-        <div class="c-st"><span class="badge" :class="r.enabled?'b-green':'b-red'"><i></i>{{r.enabled?'启用':'停用'}}</span></div>
-        <div class="c-ops" v-if="r.role!=='ADMIN'">
+        <div class="c-st">
+         <span v-if="r.deactivated" class="badge b-gray" title="注销后无法恢复"><i></i>已注销</span>
+         <span v-else class="badge" :class="r.enabled?'b-green':'b-red'"><i></i>{{r.enabled?'启用':'停用'}}</span>
+        </div>
+        <div class="c-ops" v-if="r.role==='USER' && !r.deactivated">
          <button type="button" class="btn" :disabled="busy" @click="toggleUser(r)">{{r.enabled?'停用':'启用'}}</button>
          <button type="button" class="btn btn-del" :disabled="busy" @click="deleteUser(r)">删除</button>
         </div><div v-else></div>

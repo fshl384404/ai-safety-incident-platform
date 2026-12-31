@@ -79,10 +79,8 @@ class ModerationController {
                     adminOps.deleteUser(id,reason);
                     return;
                 }
-                boolean enabled=data.path("enabled").asBoolean();
-                check(db.update("update app_user set enabled=?,generation=generation+1 where id=? and role='USER'",enabled,id)==1,"无法更改管理员");
-                SessionSecurity.clearUserCache();
-                store.audit(actor,enabled?"启用用户":"停用用户",id,reason);
+                check(data.path("enabled").isBoolean(),"请指定账号启用状态");
+                adminOps.setUserEnabled(id,data.get("enabled").asBoolean(),reason);
                 return;
             }
             case "content" -> {

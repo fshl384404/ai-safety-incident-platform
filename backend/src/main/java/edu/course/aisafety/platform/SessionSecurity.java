@@ -34,7 +34,8 @@ class SessionSecurity {
         FlagEntry cached = flagCache.get(who.id());
         if (cached == null || cached.expiresAt() < now) {
             var user = users.selectById(who.id());
-            cached = new FlagEntry(user != null && user.enabled, user != null ? user.generation : -1, now + 5_000L);
+            cached = new FlagEntry(user != null && user.enabled && !user.deactivated,
+                user != null ? user.generation : -1, now + 5_000L);
             flagCache.put(who.id(), cached);
         }
         return cached.enabled() && cached.generation() == who.generation();

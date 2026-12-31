@@ -11,6 +11,8 @@ interface AccountMapper extends BaseMapper<AccountMapper.Account> {
         public Long id;
         public String username,email,nickname,passwordHash,role;
         public Boolean enabled;
+        // enabled 允许管理员切换，deactivated 标识已完成匿名化的永久注销记录。
+        public Boolean deactivated;
         public Integer generation;
     }
 }

@@ -1,6 +1,5 @@
 package edu.course.aisafety.platform;
 
-import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.fasterxml.jackson.databind.JsonNode;
 import jakarta.servlet.http.*;
 import org.springframework.data.redis.core.StringRedisTemplate;
@@ -28,6 +27,7 @@ class Sessions {
     private final Map<String,long[]> localAuthBuckets=new java.util.concurrent.ConcurrentHashMap<>();
     // Identity 只记录登录时的 generation 快照。SessionSecurity 将其与账号当前值比较，统一失效旧会话。
     record Identity(long id,int generation){}
+    private record LoginAccount(Identity identity,String role,String passwordHash){}
     static long uid(){return ((Identity)SecurityContextHolder.getContext().getAuthentication().getPrincipal()).id();}
     /** 当前登录用户编号；未登录（匿名访问）时返回 null，供公开接口判断身份。 */
     static Long currentUid(){
@@ -95,12 +95,22 @@ class Sessions {
             catch(org.springframework.dao.DuplicateKeyException e){ throw new ResponseStatusException(HttpStatus.CONFLICT,"用户名或邮箱已经注册"); }
         }
         // 注册成功后也通过这一步完成登录。用户名不允许包含 @，因此可以据此识别邮箱。
-        var user=users.selectOne(new QueryWrapper<AccountMapper.Account>().eq(name.contains("@")?"email":"username",name));
-        check(user!=null && user.enabled && bcrypt.matches(data.path("password").asText(),user.passwordHash),"账号或密码错误，或账号已停用");
+        // 直接读取当前事务中的账号状态，避免同一事务里刚注销或停用的账号命中 MyBatis 本地缓存。
+        String field=name.contains("@")?"email":"username";
+        var accounts=store.db.query("""
+            select id,generation,role,password_hash from app_user
+            where enabled=true and deactivated=false and %s=?
+            """.formatted(field), (rs,n)->new LoginAccount(
+                new Identity(rs.getLong("id"),rs.getInt("generation")),
+                rs.getString("role"),rs.getString("password_hash")),name);
+        check(!accounts.isEmpty() && bcrypt.matches(data.path("password").asText(),accounts.get(0).passwordHash()),
+            "账号或密码错误，或账号已停用");
+        var user=accounts.get(0);
         // 认证成功后让原会话失效，再显式保存新建的 SecurityContext，避免沿用认证前的会话标识。
         req.getSession().invalidate();
         var context=SecurityContextHolder.createEmptyContext();
-        context.setAuthentication(new UsernamePasswordAuthenticationToken(new Identity(user.id,user.generation),null,List.of(new SimpleGrantedAuthority("ROLE_"+user.role))));
+        context.setAuthentication(new UsernamePasswordAuthenticationToken(user.identity(),null,
+            List.of(new SimpleGrantedAuthority("ROLE_"+user.role()))));
         SecurityContextHolder.setContext(context);
         new HttpSessionSecurityContextRepository().saveContext(context,req,res);
     }
@@ -113,7 +123,8 @@ class Sessions {
     void edit(@RequestBody JsonNode data,HttpServletRequest request){
         if(!data.path("password").asText("").isEmpty()){
             check(bcrypt.matches(data.path("old").asText(),users.selectById(uid()).passwordHash),"原密码不正确");
-            store.db.update("update app_user set password_hash=?,generation=generation+1 where id=?",bcrypt.encode(password(data)),uid());
+            check(store.db.update("update app_user set password_hash=?,generation=generation+1 where id=? and enabled and not deactivated",
+                bcrypt.encode(password(data)),uid())==1,"账号状态已变化");
             SessionSecurity.clearUserCache();
             logout(request);
             return;
@@ -122,7 +133,9 @@ class Sessions {
         String avatar=data.hasNonNull("avatar")?data.path("avatar").asText():null;
         if(avatar!=null && !avatar.isEmpty()) check(AVATARS.contains(avatar),"头像无效");
         else avatar=null;
-        store.db.update("update app_user set nickname=?,avatar=? where id=?",nickname,avatar,uid());
+        // 防止注销前已进入控制器的请求在匿名化完成后写回原昵称和头像。
+        check(store.db.update("update app_user set nickname=?,avatar=? where id=? and enabled and not deactivated",
+            nickname,avatar,uid())==1,"账号状态已变化");
     }
 
     /** 注销账户：停用并匿名化账号、清理个人数据、立即失效会话；公开内容保留并显示为「已注销用户」。 */
@@ -133,10 +146,10 @@ class Sessions {
         var account=users.selectById(who);
         check(!"ADMIN".equals(account.role),"管理员账号不可注销");
         String tag="deleted_"+who;
-        store.db.update("""
-            update app_user set enabled=false,generation=generation+1,username=?,email=?,
-            nickname='已注销用户',avatar=null,password_hash=? where id=?
-            """,tag,tag+"@local.invalid",bcrypt.encode(UUID.randomUUID().toString()),who);
+        check(store.db.update("""
+            update app_user set deactivated=true,enabled=false,generation=generation+1,username=?,email=?,
+            nickname='已注销用户',avatar=null,password_hash=? where id=? and enabled and not deactivated
+            """,tag,tag+"@local.invalid",bcrypt.encode(UUID.randomUUID().toString()),who)==1,"账号状态已变化");
         store.db.update("delete from notice where user_id=?",who);
         store.db.update("delete from user_message where user_id=?",who);
         store.db.update("delete from subscription where user_id=?",who);
